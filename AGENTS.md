@@ -68,7 +68,9 @@ Verify with `grep` before relying on any API; do not invent one.
   changes.
 - **fds 0–2 are ordinary open files** (a refcounted console `fs::file` from
   `syscall::tty_open_console`), not special cases: any fd may be the
-  console, a VFS file or a pipe, and `dup2` can redirect them.
+  console, a VFS file or a pipe, and `dup2` can redirect them. `open()`
+  enforces its `O_*` access mode; console files are `O_RDWR`, pipe ends are
+  directional.
 - **Blocking**: `sched::sleep_on()` returns `bool`; false means a caught
   signal is pending and the syscall must return `-EINTR`. There is no
   preemption: signals act at syscall exit and at IRQ return to ring 3.

@@ -5,6 +5,7 @@
 // instead of at the first shell command that happens to need it.
 
 #include "syscall.h"
+#include "fcntl.h"
 #include "signal.h"
 #include "stdio.h"
 #include "stdlib.h"
@@ -1347,6 +1348,63 @@ static void test_dup(void)
     check(fstat(0, &st) == 0 && S_ISCHR(st.st_mode), "stdin is the console");
 }
 
+/* open() must store its access mode: a file opened O_RDONLY cannot be
+ * written (the seeded /greeter image was the target) and one opened
+ * O_WRONLY cannot be read. Rewriting the same bytes proves the positive
+ * path without changing hello.txt for later tests. */
+static void test_open_flags(void)
+{
+    int before = failures;
+    char original[64];
+    int fd = open("/hello.txt", O_RDONLY);
+    check_value(fd >= 0, fd, "open /hello.txt O_RDONLY");
+    if (fd < 0)
+        return;
+    int n = read(fd, original, sizeof(original));
+    check(n > 0, "read a read-only file");
+    if (n <= 0)
+    {
+        close(fd);
+        return;
+    }
+    int r = write(fd, "X", 1);
+    check_value(r == -EBADF, r, "write on an O_RDONLY fd is -EBADF");
+    close(fd);
+
+    fd = open("/hello.txt", O_WRONLY);
+    check_value(fd >= 0, fd, "open /hello.txt O_WRONLY");
+    if (fd < 0)
+        return;
+    char byte = 0;
+    r = read(fd, &byte, 1);
+    check_value(r == -EBADF, r, "read on an O_WRONLY fd is -EBADF");
+    r = write(fd, original, (unsigned)n);
+    check_value(r == n, r, "write on an O_WRONLY fd succeeds");
+    close(fd);
+
+    fd = open("/hello.txt", O_RDONLY);
+    check_value(fd >= 0, fd, "reopen /hello.txt after the write test");
+    if (fd >= 0)
+    {
+        char after[64];
+        int m = read(fd, after, sizeof(after));
+        check(m == n, "the write did not change the file size");
+        int same = m == n;
+        for (int i = 0; same && i < n; i++)
+            same = after[i] == original[i];
+        check(same, "the O_WRONLY write reached the file");
+        close(fd);
+    }
+
+    r = open("/hello.txt", O_ACCMODE);
+    check_value(r == -EINVAL, r, "open rejects an invalid access mode");
+    r = open("/hello.txt", O_CREAT);
+    check_value(r == -EINVAL, r, "open rejects an unimplemented flag");
+
+    if (failures == before)
+        printf("[selftest] open flags: access modes enforced\n");
+}
+
 /* close() must release the file, not just the slot (the slot was cleared
  * before the file was released, leaking it). The kernel heap is 256 KiB,
  * so a leak runs these loops out of memory. */
@@ -2003,6 +2061,7 @@ int main(int argc, char** argv)
     test_bounce_buffer();
     test_pipe_epipe();
     test_dup();
+    test_open_flags();
     test_fd_leaks();
     test_cwd();
     test_tty_job_control();

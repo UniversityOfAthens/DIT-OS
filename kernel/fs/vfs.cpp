@@ -196,7 +196,6 @@ inode* vfs_path_lookup(const char* path, dentry** out_dentry)
 
 file* vfs_open(const char* path, int flags)
 {
-    (void)flags;
     dentry* d = nullptr;
     inode* ino = vfs_path_lookup(path, &d);
     if (!ino || !d)
@@ -211,6 +210,7 @@ file* vfs_open(const char* path, int flags)
     for (uint32_t i = 0; i < sizeof(file); i++)
         ((uint8_t*)f)[i] = 0;
 
+    f->f_flags = static_cast<uint32_t>(flags);
     f->f_pos = 0;
     f->f_refcount = 1;
     f->f_dentry = d;
@@ -247,6 +247,10 @@ int vfs_read(file* f, void* buf, uint32_t size)
 {
     if (!f || !f->f_ops || !f->f_ops->read)
         return -EINVAL;
+    /* O_RDONLY and O_RDWR may read; O_WRONLY and an unknown mode may not. */
+    uint32_t access = f->f_flags & O_ACCMODE;
+    if (access != O_RDONLY && access != O_RDWR)
+        return -EBADF;
     return f->f_ops->read(f, buf, size);
 }
 
@@ -254,6 +258,10 @@ int vfs_write(file* f, const void* buf, uint32_t size)
 {
     if (!f || !f->f_ops || !f->f_ops->write)
         return -EINVAL;
+    /* O_WRONLY and O_RDWR may write; O_RDONLY and an unknown mode may not. */
+    uint32_t access = f->f_flags & O_ACCMODE;
+    if (access != O_WRONLY && access != O_RDWR)
+        return -EBADF;
     return f->f_ops->write(f, buf, size);
 }
 

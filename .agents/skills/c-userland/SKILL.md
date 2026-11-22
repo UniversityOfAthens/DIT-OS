@@ -28,7 +28,7 @@ userland/
 ├── crt0.asm            _start
 ├── linker.ld
 ├── include/syscall.h   numbers, dit_syscall(), inline wrappers
-├── libc/include/       stdio.h, stdlib.h, sys/*.h
+├── libc/include/       stdio.h, stdlib.h, fcntl.h, sys/*.h
 ├── libc/src/           printf.c, malloc.c, exit.c, errno.c
 ├── bin/init.c          PID 1: self-test, then the shell
 ├── bin/greeter.c       execve target used by the self-test
@@ -47,6 +47,9 @@ userland/
 - `read()` may return less than requested: the kernel services at most
   `DIT_SYSCALL_BOUNCE_SIZE` (1 KiB) per call, so loop until 0. Size bulk
   buffers from that constant instead of hard-coding 256.
+- `open()` flags come from `libc/include/fcntl.h`; only the access mode
+  (`O_RDONLY`/`O_WRONLY`/`O_RDWR`) is implemented, and other bits return
+  `-EINVAL`.
 - Signals: `libc/include/signal.h` (`sigaction` fills in the
   `__dit_sig_restorer` trampoline from `crt0.asm`).
 - Inline assembly only inside the syscall wrappers.

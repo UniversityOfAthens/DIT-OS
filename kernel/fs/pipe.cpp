@@ -6,6 +6,7 @@
 // in task context, but sleeping needs IRQs off (see sched::sleep_on).
 
 #include "fs/pipe.hpp"
+#include "fs/fcntl.hpp"
 #include "fs/file.hpp"
 #include "fs/ops.hpp"
 #include "mm/kmalloc.hpp"
@@ -184,7 +185,7 @@ FileOps s_write_ops = {
     nullptr, pipe_no_read, pipe_write, release_write_end, nullptr,
 };
 
-file* new_end(Pipe* p, FileOps* ops)
+file* new_end(Pipe* p, FileOps* ops, uint32_t flags)
 {
     file* f = static_cast<file*>(mm::kmalloc(sizeof(file)));
     if (!f)
@@ -192,6 +193,7 @@ file* new_end(Pipe* p, FileOps* ops)
     uint8_t* raw = reinterpret_cast<uint8_t*>(f);
     for (uint32_t i = 0; i < sizeof(file); i++)
         raw[i] = 0;
+    f->f_flags = flags;
     f->f_refcount = 1;
     f->f_private = p;
     f->f_ops = ops;
@@ -215,8 +217,8 @@ int pipe_create(file** read_end, file** write_end)
     p->reader_open = true;
     p->writer_open = true;
 
-    file* r = new_end(p, &s_read_ops);
-    file* w = new_end(p, &s_write_ops);
+    file* r = new_end(p, &s_read_ops, O_RDONLY);
+    file* w = new_end(p, &s_write_ops, O_WRONLY);
     if (!r || !w)
     {
         mm::kfree(r);

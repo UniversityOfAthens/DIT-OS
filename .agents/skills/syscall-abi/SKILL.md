@@ -91,6 +91,9 @@ are resolved against the task's working directory by `path_from_user`.
   APIs). They return the raw `-errno`; on failure `errno` also gets the
   absolute value.
 - Application code never writes `int $0x80` itself.
+- `open()` flags are `O_*` from `libc/include/fcntl.h`. The kernel accepts
+  only `O_RDONLY`/`O_WRONLY`/`O_RDWR`; any other bit is `-EINVAL`, so an
+  unimplemented flag cannot silently do nothing.
 
 ## ABI structures
 

@@ -59,6 +59,11 @@ struct SuperblockOps { alloc_inode?, destroy_inode, sync };
   the file cap (`s_max_file_cap` in ramfs) before growing.
 - `lseek` must reject negative results and unknown `whence` (`-EINVAL`).
 - Reads at or past EOF return 0.
+- `open` stores the access mode in `f_flags`; `vfs_read` allows only
+  `O_RDONLY`/`O_RDWR` and `vfs_write` only `O_WRONLY`/`O_RDWR`, else
+  `-EBADF`. Files created outside `vfs_open` must set it explicitly: the
+  console is `O_RDWR`, a pipe's read end `O_RDONLY`, its write end
+  `O_WRONLY`.
 - Copy names with an explicit bound and always NUL-terminate
   (`d_name` capacity − 1).
 - Zero every `dirent`/`stat` before filling it — it goes to user space.

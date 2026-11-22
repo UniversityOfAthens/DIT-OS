@@ -138,14 +138,6 @@ None open.
 | **Issue** | `_exit(code)` calls `exit(code)`, which is a static inline function from `syscall.h`. If `syscall.h` is not included or the inline is removed, `_exit` silently breaks. |
 | **Fix** | Have `_exit` call `dit_sys_exit()` directly instead of going through the inline wrapper. |
 
-### M47. `open()` ignores its flags, so every file is writable
-
-| Field | Value |
-|-------|-------|
-| **Files** | `kernel/syscall/sys_open.cpp`, `kernel/fs/vfs.cpp`, `kernel/fs/ramfs/ramfs.cpp` |
-| **Issue** | `sys_open_impl()` passes flags 0 to `vfs_open()`, which ignores them, and `file_write()` checks only that the inode is a regular file. A process can therefore open any file and write it even though the API implies read-only access; userland can overwrite the seeded `/greeter` image. |
-| **Fix** | Define `O_RDONLY`/`O_WRONLY`/`O_RDWR` (and `O_CREAT`/`O_TRUNC` when creation is wanted), pass the user's flags through, store them on `fs::file`, and reject a write (or read) that the open mode does not allow. Per-inode permissions wait for a UID model. |
-
 ---
 
 ## LOW — Cleanup, style, and minor issues
@@ -304,7 +296,7 @@ The TODO list documents extensive planned work including SMP, APIC, proper VFS, 
 | **Bootloader (C++)** | — | — | — | — |
 | **Kernel (Core)** | — | — | M5, M6, M7, M8 | L12, L20 |
 | **Kernel (Sched)** | — | — | M1 | L13, I2 |
-| **Kernel (FS)** | — | — | M4, M9, M47 | L12, L21 |
+| **Kernel (FS)** | — | — | M4, M9 | L12, L21 |
 | **Kernel (MM)** | — | — | — | — |
 | **Kernel (Dev)** | — | H13, H14 | M7, M10 | L8, L9 |
 | **Kernel (Syscall)** | — | — | M1 | — |
@@ -318,9 +310,9 @@ The TODO list documents extensive planned work including SMP, APIC, proper VFS, 
 
 ## Top 2 Most Important Fixes (remaining)
 
-1. **M47 — `open()` ignores its flags**: every opened file is writable,
-   including the seeded executables; pass open modes through and enforce
-   them in the file operations.
-2. **M10 — `ata_read_sectors` has no upper bound**: a request over the ATA
+1. **M10 — `ata_read_sectors` has no upper bound**: a request over the ATA
    single-command limit of 255 sectors drives an oversized loop; reject it
    with `-EINVAL` and handle the 0-means-256 convention explicitly.
+2. **M7 — drivers return bare `-1`**: ATA, AHCI, NVMe, floppy, serial and
+   the VMM cannot distinguish "not present" from I/O and range errors;
+   return specific negative errno values.

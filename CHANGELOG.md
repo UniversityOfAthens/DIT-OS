@@ -120,6 +120,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to that one object so no other kernel file can see a userland header.
   Reordering a `dit_dirent` field while keeping the size fails the build with
   four `offset differs` errors. Patch bump for `0.1.2-alpha`.
+- `open()` now enforces its access mode: `sys_open` validates the flags
+  (32-bit only, `O_RDONLY`/`O_WRONLY`/`O_RDWR`), `vfs_open` stores them on
+  `fs::file`, and `vfs_read`/`vfs_write` reject the wrong direction with
+  `-EBADF` (M47). Console files are `O_RDWR`, pipe ends are `O_RDONLY` and
+  `O_WRONLY`, and userland gains `libc/include/fcntl.h`. Flags whose
+  behaviour is not implemented (`O_CREAT`, `O_TRUNC`, ...) return `-EINVAL`
+  instead of being silently ignored. `test_open_flags` proves a write on an
+  `O_RDONLY` fd fails, writes the same bytes through an `O_WRONLY` fd, and
+  checks the file is unchanged. Patch bump for `0.1.2-alpha`.
 
 ## [0.1.0-alpha] - 2026-11-03
 

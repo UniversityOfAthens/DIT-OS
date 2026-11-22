@@ -2,6 +2,7 @@
 
 #include "syscall/tty.hpp"
 #include "dev/serial.hpp"
+#include "fs/fcntl.hpp"
 #include "fs/file.hpp"
 #include "fs/ops.hpp"
 #include "mm/kmalloc.hpp"
@@ -324,6 +325,7 @@ fs::file* tty_open_console()
     uint8_t* raw = reinterpret_cast<uint8_t*>(f);
     for (uint32_t i = 0; i < sizeof(fs::file); i++)
         raw[i] = 0;
+    f->f_flags = O_RDWR;
     f->f_refcount = 1;
     f->f_ops = &s_console_ops;
     return f;
