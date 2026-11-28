@@ -1,14 +1,19 @@
-# Handoff — M47 done; next is M10
+# Handoff — M47 and M10 done; next is M7
 
-**Status: COMPLETE for M47. The M47 change is 83064d6; this handoff commit
-sits on top of it. `origin/develop` = 75a4341, so both commits are unpushed.
-Not released.**
+**Status: COMPLETE for M10. The M10 change is b9f38f8; this handoff commit
+sits on top of it. `origin/develop` = 75a4341, so every commit since then is
+unpushed. Not released.**
 
 ## Goal
 Continue DIT-OS hardening on `develop`. Every step carries its SemVer bump:
 patch = fix/hardening, minor = user-visible tier, major = `1.0.0`.
 
 ## Done
+- **M10 (b9f38f8)** — `ata_read_sectors` takes a 32-bit count and rejects
+  `num == 0`, `num > 255`, `lba > 0x0FFFFFFF` and a NULL buffer with
+  `-EINVAL`; the `uint8_t` count used to truncate silently and the LBA high
+  bits were dropped. The driver has no caller, so there is no userland
+  probe; build and boot gate it.
 - **M47 (83064d6)** — `open()` now enforces its access mode:
   - `kernel/syscall/sys_open.cpp`: flags fetched once, must fit 32 bits,
     only `O_RDONLY`/`O_WRONLY`/`O_RDWR` accepted; other bits `-EINVAL`.
@@ -28,9 +33,8 @@ patch = fix/hardening, minor = user-visible tier, major = `1.0.0`.
 
 ## Next steps (in order)
 1. Push `develop` when asked.
-2. **M10** (patch): reject `ata_read_sectors` counts > 255; handle
-   0-means-256 explicitly.
-3. **M7** (patch): drivers/VMM return specific negative errno values.
+2. **M7** (patch): drivers/VMM return specific negative errno values.
+3. **M9** (patch): `vfs_lseek` signed/unsigned positions.
 4. Releases `0.1.1-alpha` / `0.1.2-alpha` (version strings, dated
    CHANGELOG sections, TODO rows → released, tags, PR to main).
 5. Then: shell redirections, M19, preemption, 0.2.0 timers + shm.
