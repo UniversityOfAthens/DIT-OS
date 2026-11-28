@@ -1,8 +1,8 @@
 # Handoff — M47 done; next is M10
 
-**Status: COMPLETE for M47. `develop` = 83064d6, one commit ahead of
-`origin/develop` = 75a4341. Tree clean after the handoff commit. Not
-pushed, not released.**
+**Status: COMPLETE for M47. The M47 change is 83064d6; this handoff commit
+sits on top of it. `origin/develop` = 75a4341, so both commits are unpushed.
+Not released.**
 
 ## Goal
 Continue DIT-OS hardening on `develop`. Every step carries its SemVer bump:
