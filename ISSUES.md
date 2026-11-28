@@ -95,15 +95,6 @@ None open.
 | **Issue** | Casts between `int64_t` and `uint64_t` for file positions. Adding `int64_t offset` to `uint64_t f_pos` has implicit conversion rules that may produce unexpected results for negative offsets. |
 | **Fix** | Use signed file positions throughout or add explicit overflow checks. |
 
-### M10. `ata_read_sectors` missing upper-bound check
-
-| Field | Value |
-|-------|-------|
-| **File** | `kernel/arch/x86_64/dev/ata.cpp` |
-| **Line** | 48 |
-| **Issue** | Only checks `num == 0` but doesn't validate that the sector count is ≤ 255 (per ATA single-command limit). Oversized requests cause excessive loop iterations. |
-| **Fix** | Add `if (num == 0 || num > 255) return -EINVAL;` and handle 0=256 per ATA spec. |
-
 ### M13. `scripts/create-disk.sh` uses magic numbers for disk layout
 
 | Field | Value |
@@ -298,7 +289,7 @@ The TODO list documents extensive planned work including SMP, APIC, proper VFS, 
 | **Kernel (Sched)** | — | — | M1 | L13, I2 |
 | **Kernel (FS)** | — | — | M4, M9 | L12, L21 |
 | **Kernel (MM)** | — | — | — | — |
-| **Kernel (Dev)** | — | H13, H14 | M7, M10 | L8, L9 |
+| **Kernel (Dev)** | — | H13, H14 | M7 | L8, L9 |
 | **Kernel (Syscall)** | — | — | M1 | — |
 | **Kernel (Arch)** | — | — | M1 | — |
 | **Userland** | — | — | M19 | L2, L3, L4 |
@@ -310,9 +301,9 @@ The TODO list documents extensive planned work including SMP, APIC, proper VFS, 
 
 ## Top 2 Most Important Fixes (remaining)
 
-1. **M10 — `ata_read_sectors` has no upper bound**: a request over the ATA
-   single-command limit of 255 sectors drives an oversized loop; reject it
-   with `-EINVAL` and handle the 0-means-256 convention explicitly.
-2. **M7 — drivers return bare `-1`**: ATA, AHCI, NVMe, floppy, serial and
+1. **M7 — drivers return bare `-1`**: ATA, AHCI, NVMe, floppy, serial and
    the VMM cannot distinguish "not present" from I/O and range errors;
    return specific negative errno values.
+2. **M9 — `vfs_lseek` mixes signed and unsigned positions**: adding an
+   `int64_t` offset to `uint64_t f_pos` can wrap; use signed positions or
+   explicit overflow checks.

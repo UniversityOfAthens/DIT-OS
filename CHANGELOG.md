@@ -129,6 +129,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of being silently ignored. `test_open_flags` proves a write on an
   `O_RDONLY` fd fails, writes the same bytes through an `O_WRONLY` fd, and
   checks the file is unchanged. Patch bump for `0.1.2-alpha`.
+- `ata_read_sectors` now takes a 32-bit sector count and rejects a zero
+  count, more than 255 sectors, an LBA above the 28-bit limit, or a NULL
+  buffer with `-EINVAL` (M10). The old `uint8_t` parameter silently
+  truncated larger counts and the LBA high bits were dropped; the ATA
+  spec's 0-means-256 form is rejected deliberately because this API's
+  buffer contract is one sector per unit. The driver still has no caller,
+  so the change is covered by the build and boot gate rather than a
+  userland probe. Patch bump for `0.1.2-alpha`.
 
 ## [0.1.0-alpha] - 2026-11-03
 

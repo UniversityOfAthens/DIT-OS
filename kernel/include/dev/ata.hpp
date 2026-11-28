@@ -19,7 +19,9 @@ enum AtaDrive
 
 void ata_init();
 int ata_identify(AtaChannel ch, AtaDrive drv, uint16_t* buf_256_words);
-int ata_read_sectors(AtaChannel ch, AtaDrive drv, uint32_t lba, uint8_t num,
+/** Read @num sectors (1..255) starting at 28-bit @lba into @buf, one
+ * 512-byte sector per unit. Returns 0 or -EINVAL. */
+int ata_read_sectors(AtaChannel ch, AtaDrive drv, uint32_t lba, uint32_t num,
                      uint16_t* buf);
 
 } // namespace dev
