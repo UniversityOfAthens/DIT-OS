@@ -70,6 +70,35 @@ static void test_memory(void)
     check(back == start, "brk() shrinks back");
 }
 
+/* munmap() reports a bad range with -EINVAL; a bare -1 would reach ring 3 as
+ * -EPERM and hide the real error. */
+static void test_munmap_errno(void)
+{
+    int before = failures;
+    int r = munmap(0, 0);
+    check_value(r == -EINVAL, r, "munmap rejects a zero length");
+    r = munmap((void*)0x00300000, 0x1000);
+    check_value(r == -EINVAL, r, "munmap rejects an address below the window");
+    r = munmap((void*)0x00C00001, 0x1000);
+    check_value(r == -EINVAL, r, "munmap rejects an unaligned address");
+    r = munmap((void*)0x00C00000, 0xFFFFFFFFu);
+    check_value(r == -EINVAL, r, "munmap rejects a length past the window");
+
+    void* page =
+        mmap(0x1000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS);
+    check((int)page > 0, "mmap a page to unmap");
+    if ((int)page > 0)
+    {
+        r = munmap(page, 0x1000);
+        check_value(r == 0, r, "munmap releases the mapping");
+        r = munmap(page, 0x1000);
+        check_value(r == 0, r, "munmap of an unmapped range is 0");
+    }
+
+    if (failures == before)
+        printf("[selftest] munmap: invalid ranges are -EINVAL\n");
+}
+
 /* The child changes a value the parent wrote before the fork; the parent must
  * not see it, which is what copy-on-write guarantees. */
 static void test_fork(void)
@@ -2029,6 +2058,7 @@ int main(int argc, char** argv)
     (void)argv;
 
     test_memory();
+    test_munmap_errno();
     test_fork();
     test_execve();
     test_stat();

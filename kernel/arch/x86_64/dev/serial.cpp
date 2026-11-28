@@ -5,6 +5,7 @@
 
 #include "dev/serial.hpp"
 #include "arch/x86_64/io.hpp"
+#include "errno_defs.hpp"
 #include <stdint.h>
 
 namespace dev
@@ -92,7 +93,7 @@ int serial_rx_pop()
 {
     uint32_t tail = s_rx_tail;
     if (tail == s_rx_head)
-        return -1;
+        return -EAGAIN;
     int byte = s_rx_buf[tail % RX_BUF_SIZE];
     s_rx_tail = tail + 1;
     return byte;

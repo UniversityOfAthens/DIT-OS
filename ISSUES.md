@@ -28,8 +28,8 @@ None open.
 | Field | Value |
 |-------|-------|
 | **Files** | `kernel/arch/x86_64/dev/ahci.cpp`, `nvme.cpp`, `floppy.cpp` |
-| **Issue** | These files return `-1` from their init functions immediately. No actual driver logic is implemented. |
-| **Fix** | Implement proper drivers or remove the stubs and add `-ENODEV` returns. |
+| **Issue** | No usable driver logic: AHCI reads BAR5 as an I/O port (H13) and only counts ports, NVMe's read returns `-ENOSYS`, and the floppy path issues raw commands without DMA or IRQ handling. The init stubs now return `-EINVAL`/`-ENODEV` instead of `-1` (M7), but no disk can be read through them. |
+| **Fix** | Implement proper drivers or remove the stubs and their headers. |
 
 
 ---
@@ -68,14 +68,6 @@ None open.
 | **Lines** | 11-13 |
 | **Issue** | `config_init()` takes no action. Config struct `s_config` has reasonable defaults from its initializer but is never populated from the command line or boot info. |
 | **Fix** | Implement actual config parsing from kernel command line or bootloader info. |
-
-### M7. Drivers return bare `-1` instead of errno values
-
-| Field | Value |
-|-------|-------|
-| **Files** | `kernel/arch/x86_64/dev/ata.cpp`, `ahci.cpp`, `nvme.cpp`, `floppy.cpp`, `serial.cpp`, `kernel/arch/x86_64/mm/vmm.cpp` |
-| **Issue** | The syscall layer now uses symbolic errno values, but drivers and the VMM still return `-1`, which callers cannot distinguish (`-EPERM` by accident). |
-| **Fix** | Return specific negative errno values (`-ENODEV`, `-EIO`, `-EINVAL`, ...). |
 
 ### M8. Missing `DT_*` dirent type enum in `namespace fs`
 
@@ -285,11 +277,11 @@ The TODO list documents extensive planned work including SMP, APIC, proper VFS, 
 |------|----------|------|--------|----------|
 | **Bootloader (ASM)** | — | — | — | L14, L19 |
 | **Bootloader (C++)** | — | — | — | — |
-| **Kernel (Core)** | — | — | M5, M6, M7, M8 | L12, L20 |
+| **Kernel (Core)** | — | — | M5, M6, M8 | L12, L20 |
 | **Kernel (Sched)** | — | — | M1 | L13, I2 |
 | **Kernel (FS)** | — | — | M4, M9 | L12, L21 |
 | **Kernel (MM)** | — | — | — | — |
-| **Kernel (Dev)** | — | H13, H14 | M7 | L8, L9 |
+| **Kernel (Dev)** | — | H13, H14 | — | L8, L9 |
 | **Kernel (Syscall)** | — | — | M1 | — |
 | **Kernel (Arch)** | — | — | M1 | — |
 | **Userland** | — | — | M19 | L2, L3, L4 |
@@ -301,9 +293,9 @@ The TODO list documents extensive planned work including SMP, APIC, proper VFS, 
 
 ## Top 2 Most Important Fixes (remaining)
 
-1. **M7 — drivers return bare `-1`**: ATA, AHCI, NVMe, floppy, serial and
-   the VMM cannot distinguish "not present" from I/O and range errors;
-   return specific negative errno values.
-2. **M9 — `vfs_lseek` mixes signed and unsigned positions**: adding an
+1. **M9 — `vfs_lseek` mixes signed and unsigned positions**: adding an
    `int64_t` offset to `uint64_t f_pos` can wrap; use signed positions or
    explicit overflow checks.
+2. **H13/H14 — no working storage driver**: AHCI treats BAR5 as an I/O port
+   (H13) and the AHCI/NVMe/floppy paths have no usable logic (H14); they now
+   fail with specific errnos but still cannot read a disk.

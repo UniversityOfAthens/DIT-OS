@@ -79,7 +79,7 @@ int ata_identify(AtaChannel ch, AtaDrive drv, uint16_t* buf_256_words)
     arch::outb(b + CMD, CMD_IDENTIFY);
     wait_bsy(b);
     if (arch::inb(b + LBA_MID) || arch::inb(b + LBA_HI))
-        return -1;
+        return -ENODEV;
     wait_drq(b);
     for (int i = 0; i < 256; i++)
         buf_256_words[i] = arch::inw(b + DATA);
@@ -104,7 +104,7 @@ int ata_read_sectors(AtaChannel ch, AtaDrive drv, uint32_t lba, uint32_t num,
     {
         wait_bsy(b);
         if (arch::inb(b + CMD) & STATUS_ERR)
-            return -1;
+            return -EIO;
         wait_drq(b);
         for (int i = 0; i < 256; i++)
             *buf++ = arch::inw(b + DATA);

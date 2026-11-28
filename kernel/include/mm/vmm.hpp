@@ -68,7 +68,9 @@ bool vmm_user_range_ok(uint32_t directory, uint32_t vaddr, size_t size,
 
 /** Handle a user page fault: allocate a zeroed page for a region the process
  *  owns, or break copy-on-write for a shared page. Returns 0 when the fault
- *  is resolved and the instruction can be retried, negative on failure. */
+ *  is resolved and the instruction can be retried; -ESRCH for an unknown
+ *  address space, -EFAULT for a fault outside the process' regions, or
+ *  -ENOMEM when no frame is free. */
 int vmm_handle_fault(uint32_t directory, uint32_t vaddr, uint32_t error);
 
 /** Copy @size bytes from the kernel into user memory, allocating or
@@ -88,7 +90,8 @@ uint32_t vmm_brk(uint32_t directory, uint32_t addr);
 /** mmap() an anonymous region of @length bytes; returns its address or 0. */
 uint32_t vmm_mmap(uint32_t directory, uint32_t length);
 
-/** munmap() a page-aligned range; 0 on success. */
+/** munmap() a page-aligned range; 0 on success, -EINVAL for a bad range or
+ * -ESRCH without an address space. */
 int vmm_munmap(uint32_t directory, uint32_t addr, uint32_t length);
 
 } // namespace mm

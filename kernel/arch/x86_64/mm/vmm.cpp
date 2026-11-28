@@ -19,6 +19,7 @@
 #include "arch/x86_64/control.hpp"
 #include "arch/x86_64/idt.hpp"
 #include "arch/x86_64/paging.hpp"
+#include "errno_defs.hpp"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -202,7 +203,7 @@ int break_cow(uint32_t page, uint32_t* pte)
     uint32_t shared = *pte & PTE_ADDRESS_MASK;
     uint32_t paddr = frame_acquire();
     if (!paddr)
-        return -1;
+        return -ENOMEM;
     copy_bytes(reinterpret_cast<void*>(paddr), reinterpret_cast<void*>(shared),
                PAGE_SIZE);
     *pte = paddr | PTE_P | PTE_RW | PTE_US;
@@ -466,27 +467,27 @@ int vmm_handle_fault(uint32_t directory, uint32_t vaddr, uint32_t error)
 {
     AddressSpace* space = space_of(directory);
     if (!space)
-        return -1;
+        return -ESRCH;
     uint32_t page = vaddr & ~(PAGE_SIZE - 1);
     if (page < VMM_USER_START || page >= VMM_USER_END)
-        return -1;
+        return -EFAULT;
     uint32_t* pte = pte_for(*space, page);
     if (!pte)
-        return -1;
+        return -EFAULT;
 
     if (*pte & PTE_P)
     {
         /* Present but not writable is exactly what fork() leaves behind. */
         if (!(error & arch::PF_WRITE) || (*pte & PTE_RW))
-            return -1;
+            return -EFAULT;
         return break_cow(page, pte);
     }
 
     if (!space_owns(*info_of(space), page))
-        return -1;
+        return -EFAULT;
     uint32_t paddr = frame_acquire();
     if (!paddr)
-        return -1;
+        return -ENOMEM;
     *pte = paddr | PTE_P | PTE_RW | PTE_US;
     return 0;
 }
@@ -574,14 +575,16 @@ uint32_t vmm_mmap(uint32_t directory, uint32_t length)
 int vmm_munmap(uint32_t directory, uint32_t addr, uint32_t length)
 {
     AddressSpace* space = space_of(directory);
-    if (!space || length == 0)
-        return -1;
+    if (!space)
+        return -ESRCH;
+    if (length == 0)
+        return -EINVAL;
     if (addr < VMM_USER_START || addr >= VMM_USER_END)
-        return -1;
+        return -EINVAL;
     if (addr & (PAGE_SIZE - 1))
-        return -1;
+        return -EINVAL;
     if (length > VMM_USER_END - addr)
-        return -1;
+        return -EINVAL;
 
     SpaceInfo& info = *info_of(space);
     uint32_t pages = length / PAGE_SIZE;

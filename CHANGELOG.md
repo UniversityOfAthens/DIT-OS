@@ -18,6 +18,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Drivers and the VMM now return specific negative errno values instead of a
+  bare `-1`, which the syscall ABI surfaced as `-EPERM`: ATA identify says
+  `-ENODEV` for a non-ATA drive and `-EIO` for a command error, AHCI/NVMe
+  say `-ENODEV` for an unusable BAR, NVMe's unimplemented read says
+  `-ENOSYS`, a floppy NULL buffer is `-EINVAL`, an empty serial RX is
+  `-EAGAIN`, and the VMM distinguishes `-ESRCH`, `-EFAULT` and `-ENOMEM`.
+  `munmap` now rejects a zero length, an address outside the window, an
+  unaligned address and a length past the window with `-EINVAL`; covered by
+  `test_munmap_errno` (M7). Patch bump for `0.1.2-alpha`.
 - `M22` is closed by documentation rather than code: stage2 stays entirely
   below 1 MiB (menu at `0x7E00`, loader loaded to `0x10000`, kernel staged
   at `0x20000`), and `loader.asm` enables A20 via port `0x92` before its

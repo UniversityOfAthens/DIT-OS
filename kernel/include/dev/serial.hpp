@@ -22,7 +22,7 @@ void serial_puts(const char* str);
 void serial_enable_rx_irq(void (*handler)(), bool (*filter)(uint8_t byte));
 /** COM1 IRQ handler: move received bytes into the RX buffer. */
 void serial_irq();
-/** Next buffered COM1 byte, or -1 if none (never blocks). */
+/** Next buffered COM1 byte, or -EAGAIN if none (never blocks). */
 int serial_rx_pop();
 
 } // namespace dev

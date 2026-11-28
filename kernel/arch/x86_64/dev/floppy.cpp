@@ -2,6 +2,7 @@
 
 #include "dev/floppy.hpp"
 #include "arch/x86_64/io.hpp"
+#include "errno_defs.hpp"
 #include <stdint.h>
 
 namespace dev
@@ -49,7 +50,7 @@ int floppy_read_sector(uint8_t head, uint8_t track, uint8_t sector,
                        uint8_t* buf_512)
 {
     if (!buf_512)
-        return -1;
+        return -EINVAL;
     wait_msr(0x80, 0x80);
     arch::outb(FDC_BASE + DOR, 0x1C);
     arch::outb(FDC_BASE + FIFO, CMD_SEEK);
