@@ -78,15 +78,6 @@ None open.
 | **Issue** | `DT_UNKNOWN`, `DT_FIFO`, etc. are C-style `#define` macros polluting the global namespace instead of being in `namespace fs`. |
 | **Fix** | Move to `namespace fs { enum DirentType { ... }; }` or use `constexpr` constants. |
 
-### M9. Unsigned/signed mixing in `vfs_lseek`
-
-| Field | Value |
-|-------|-------|
-| **File** | `kernel/fs/vfs.cpp` |
-| **Lines** | 200-210 |
-| **Issue** | Casts between `int64_t` and `uint64_t` for file positions. Adding `int64_t offset` to `uint64_t f_pos` has implicit conversion rules that may produce unexpected results for negative offsets. |
-| **Fix** | Use signed file positions throughout or add explicit overflow checks. |
-
 ### M13. `scripts/create-disk.sh` uses magic numbers for disk layout
 
 | Field | Value |
@@ -279,7 +270,7 @@ The TODO list documents extensive planned work including SMP, APIC, proper VFS, 
 | **Bootloader (C++)** | — | — | — | — |
 | **Kernel (Core)** | — | — | M5, M6, M8 | L12, L20 |
 | **Kernel (Sched)** | — | — | M1 | L13, I2 |
-| **Kernel (FS)** | — | — | M4, M9 | L12, L21 |
+| **Kernel (FS)** | — | — | M4 | L12, L21 |
 | **Kernel (MM)** | — | — | — | — |
 | **Kernel (Dev)** | — | H13, H14 | — | L8, L9 |
 | **Kernel (Syscall)** | — | — | M1 | — |
@@ -293,9 +284,9 @@ The TODO list documents extensive planned work including SMP, APIC, proper VFS, 
 
 ## Top 2 Most Important Fixes (remaining)
 
-1. **M9 — `vfs_lseek` mixes signed and unsigned positions**: adding an
-   `int64_t` offset to `uint64_t f_pos` can wrap; use signed positions or
-   explicit overflow checks.
-2. **H13/H14 — no working storage driver**: AHCI treats BAR5 as an I/O port
+1. **H13/H14 — no working storage driver**: AHCI treats BAR5 as an I/O port
    (H13) and the AHCI/NVMe/floppy paths have no usable logic (H14); they now
    fail with specific errnos but still cannot read a disk.
+2. **M8 — `DT_*` dirent types live in the global namespace**: move them into
+   `namespace fs` as an enum or `constexpr` values so they cannot collide
+   with other headers.

@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `vfs_lseek` now computes the new position in a checked `int64_t` instead
+  of casting a possibly negative result to `uint64_t`: a negative offset
+  past the start, a negative `SEEK_SET` position, an unknown `whence`, and
+  a position that would not fit in `int64_t` all return `-EINVAL` without
+  wrapping `f_pos` (M9). The success path is exercised by `execve`, which
+  seeks to EOF and back; no `lseek` syscall exists yet, so the error paths
+  are not reachable from ring 3. Patch bump for `0.1.2-alpha`.
 - Drivers and the VMM now return specific negative errno values instead of a
   bare `-1`, which the syscall ABI surfaced as `-EPERM`: ATA identify says
   `-ENODEV` for a non-ATA drive and `-EIO` for a command error, AHCI/NVMe

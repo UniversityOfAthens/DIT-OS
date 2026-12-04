@@ -277,25 +277,45 @@ int64_t vfs_lseek(file* f, int64_t offset, int whence)
     const int SEEK_CUR = 1;
     const int SEEK_END = 2;
 
-    uint64_t new_pos = 0;
+    /* Work in a signed position: the result must be non-negative and fit in
+     * int64_t, so neither a negative offset nor a huge one can wrap the
+     * uint64_t f_pos into an out-of-range value. */
+    int64_t base;
     if (whence == SEEK_SET)
     {
-        new_pos = (uint64_t)offset;
+        base = 0;
     }
     else if (whence == SEEK_CUR)
     {
-        new_pos = (uint64_t)((int64_t)f->f_pos + offset);
+        if (f->f_pos > (uint64_t)INT64_MAX)
+            return -EINVAL;
+        base = (int64_t)f->f_pos;
     }
     else if (whence == SEEK_END)
     {
-        new_pos = (uint64_t)f->f_inode->i_size + (uint64_t)offset;
+        if (f->f_inode->i_size > (uint64_t)INT64_MAX)
+            return -EINVAL;
+        base = (int64_t)f->f_inode->i_size;
     }
     else
     {
         return -EINVAL;
     }
-    f->f_pos = new_pos;
-    return (int64_t)f->f_pos;
+
+    /* base >= 0, so -base is representable. A negative result is EINVAL
+     * (POSIX); the positive check keeps base + offset from overflowing. */
+    if (offset < 0)
+    {
+        if (offset < -base)
+            return -EINVAL;
+    }
+    else if (base > INT64_MAX - offset)
+    {
+        return -EINVAL;
+    }
+    int64_t new_pos = base + offset;
+    f->f_pos = (uint64_t)new_pos;
+    return new_pos;
 }
 
 int namei(const char* path, uint32_t flags, dentry** out_dentry,
