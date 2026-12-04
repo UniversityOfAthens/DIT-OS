@@ -26,7 +26,7 @@ Semantic Versioning, interpreted for the pre-1.0 alpha series:
 | Full POSIX signals (handlers, masks, `sigaction`, `SIGCHLD`, job control) incl. M41 orphan reaping, `pipe()`/`dup2()` + userland `errno.h`, `chdir`/`getcwd`, M38 (**first usable release**) | minor | `0.1.0-alpha` | released 2026-11-03 |
 | M46 pipe heap cap, L24 floppy read retry, L25 TTY line buffer, version accessors | patch | `0.1.1-alpha` | released 2026-12-04 |
 | H20 BIOS geometry probe, L23 SIGCHLD auto-reap + SA_NOCLDWAIT, L22 sessions (setsid/getsid + job-control boundaries), M35 malloc free list, M18 shell read errors, M17 userland errno + execve .bss mapping, M28 1 KiB bounce buffer, M31/L7 ABI layout pins, M47 open access modes, M10 ATA bounds, M7 driver/VMM errno values, M9 vfs_lseek positions | patch | `0.1.2-alpha` | released 2026-12-04 |
-| Shell redirections (`<`, `>`, `>>`) + open `O_CREAT`/`O_EXCL`/`O_TRUNC`/`O_APPEND` + L21 `vfs.cpp` cppcheck | minor | `0.2.0-alpha` | in progress |
+| Shell redirections (`<`, `>`, `>>`) + open `O_CREAT`/`O_EXCL`/`O_TRUNC`/`O_APPEND` + L21 `vfs.cpp` cppcheck | minor | `0.2.0-alpha` | released 2026-12-05 |
 | POSIX timers + shared memory | minor | `0.3.0-alpha` | planned |
 | Stable ABI / breaking disk-format or syscall changes | major | `1.0.0` | future |
 
