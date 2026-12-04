@@ -5,7 +5,7 @@
 namespace core
 {
 
-static const char* const s_version = "DIT-OS 0.1.1-alpha";
+static const char* const s_version = "DIT-OS 0.1.2-alpha";
 
 const char* version_string()
 {
@@ -21,7 +21,7 @@ unsigned int version_minor()
 }
 unsigned int version_patch()
 {
-    return 1;
+    return 2;
 }
 
 } // namespace core

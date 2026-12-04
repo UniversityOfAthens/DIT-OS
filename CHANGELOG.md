@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.2-alpha] - 2026-12-04
+
+**Version bump:** patch — the bootloader geometry probe and dead-code
+removal, SIGCHLD auto-reap, sessions, malloc reuse, shell error reporting,
+userland errno, a 1 KiB bounce buffer, pinned ABI structs, open modes, ATA
+bounds, driver/VMM errnos and lseek checks.
+
 ### Removed
 
 - The dead bootloader cluster: the never-assembled C++ stage2 (ELF-linked
@@ -24,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a position that would not fit in `int64_t` all return `-EINVAL` without
   wrapping `f_pos` (M9). The success path is exercised by `execve`, which
   seeks to EOF and back; no `lseek` syscall exists yet, so the error paths
-  are not reachable from ring 3. Patch bump for `0.1.2-alpha`.
+  are not reachable from ring 3.
 - Drivers and the VMM now return specific negative errno values instead of a
   bare `-1`, which the syscall ABI surfaced as `-EPERM`: ATA identify says
   `-ENODEV` for a non-ATA drive and `-EIO` for a command error, AHCI/NVMe
@@ -33,7 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `-EAGAIN`, and the VMM distinguishes `-ESRCH`, `-EFAULT` and `-ENOMEM`.
   `munmap` now rejects a zero length, an address outside the window, an
   unaligned address and a length past the window with `-EINVAL`; covered by
-  `test_munmap_errno` (M7). Patch bump for `0.1.2-alpha`.
+  `test_munmap_errno` (M7).
 - `M22` is closed by documentation rather than code: stage2 stays entirely
   below 1 MiB (menu at `0x7E00`, loader loaded to `0x10000`, kernel staged
   at `0x20000`), and `loader.asm` enables A20 via port `0x92` before its
@@ -45,13 +52,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `waitpid` reports `-ECHILD` (L23). `sigaction` now accepts `SA_NOCLDWAIT`
   (Linux value 2). Covered by `test_sigchld_autoreap`, which reaps an
   ignored child, an `SA_NOCLDWAIT` child, and ten fork/exit rounds before
-  forking again. Patch bump for `0.1.2-alpha`.
+  forking again.
 - Stage2 probes the boot drive's CHS translation (`int 13h AH=08h`) instead
   of assuming the 1.44 MB floppy geometry: sectors/track and heads now come
   from the BIOS, with the floppy constants as fallback for BIOSes that
   reject the probe (H20). Verified by booting with a deliberately wrong
   fallback: the probe overrides it, and every boot exercises the probed
-  geometry on the loader and kernel reads. Patch bump for `0.1.2-alpha`.
+  geometry on the loader and kernel reads.
 - Sessions bound job control: `setsid` (syscalls 29–30 with `getsid`) makes
   a non-group-leader the leader of its own session and group, a group
   leader cannot `setsid`, and `setpgid` can neither move a process into
@@ -59,8 +66,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the console to groups of the controlling session (the boot session at
   first) (L22). Covered by `test_sessions`: a child leaves the boot
   session, a grandchild proves a leader cannot `setsid`, and the parent
-  proves the boundary holds while the child is still alive. Patch bump for
-  `0.1.2-alpha`.
+  proves the boundary holds while the child is still alive.
 - Userland `malloc` is now a first-fit free list with coalescing over the
   same static 64 KiB arena: `free()` reclaims blocks instead of leaking
   them, adjacent free blocks merge, and a corrupted arena or a foreign /
@@ -69,40 +75,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   wrapping request returns NULL. Covered by `test_malloc_reuse`, which
   allocates and frees 4096-byte blocks 4096 times, checks first-fit reuse
   and neighbouring-block coalescing; against the old bump allocator it
-  fails after the first 16 rounds. Patch bump for `0.1.2-alpha`.
+  fails after the first 16 rounds.
 - The shell no longer treats a failed read as end of file: `getdents()`
   returning `-ENOTDIR` (for example `ls hello.txt`) now prints
   `ls: <path>: cannot read directory`, and a failed `read()` (for example
   `cat /`) prints `<program>: read error`; both go to fd 2 so a future
   stdout redirection cannot hide them (M18). A new qemu-test step drives
-  both failures. Patch bump for `0.1.2-alpha`.
+  both failures.
 - `execve` maps every page a `PT_LOAD` segment's `p_memsz` covers, not just
   its file-backed pages: `.bss` can land on a page of its own and fault on
   first write. The greeter now has a four-byte `.bss` for `errno`, so its
   `crt0` BSS clear hit an unmapped page at `0x00401000` and the execve
   self-test failed before `main`. New frames are zeroed by the allocator,
   and pages mapped for the file copy are returned unchanged, so the walk is
-  idempotent. Patch bump for `0.1.2-alpha`.
+  idempotent.
 - `execve` confines every `PT_LOAD` segment to the image window
   (`0x00400000`-`0x00500000`) instead of the whole user address space, so a
   segment, including its `.bss` tail, can never be mapped over the stack,
   brk or mmap regions (CVE-2017-1000253 class). A malformed image is
-  rejected with `-ENOEXEC` before the offending segment is mapped. Patch
-  bump for `0.1.2-alpha`.
+  rejected with `-ENOEXEC` before the offending segment is mapped.
 - Userland now has the POSIX `errno` variable: `dit_syscall()` still returns
   the raw negative errno (the in-tree ABI) and, on failure, also stores its
   absolute value in a per-process `errno`. Success leaves it untouched, as
   POSIX specifies (M17). `test_errno` checks `ENOENT`, `EBADF` and `EFAULT`
   from real failing calls and that a successful call preserves the
   variable. A wrapper set that returns `-1` with `errno` set remains part of
-  the full-libc work. Patch bump for `0.1.2-alpha`.
+  the full-libc work.
 - `read()`/`write()` move up to 1 KiB per syscall instead of 256 bytes: the
   kernel bounce buffer grew to 1 KiB, which leaves the 8 KiB kernel stack
   room for the VFS call chain, and `cat` now asks for a full chunk. Userland
   exposes the size as `DIT_SYSCALL_BOUNCE_SIZE` (M28). A new
   `test_bounce_buffer` fills a pipe with one chunk and fails unless a single
   `read()` returns all 1024 bytes intact; with the old 256-byte bounce it
-  reports 256 and fails. Patch bump for `0.1.2-alpha`.
+  reports 256 and fails.
 - Structures shared across `int 0x80` are pinned on both sides: `fs::dirent`
   and `fs::stat` are `KERNEL_PACKED` with fixed sizes, their userland mirrors
   (`struct dit_dirent`, `struct stat`) assert the same size and field offsets,
@@ -110,7 +115,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   every offset at compile time (M31/L7). The userland include paths are scoped
   to that one object so no other kernel file can see a userland header.
   Reordering a `dit_dirent` field while keeping the size fails the build with
-  four `offset differs` errors. Patch bump for `0.1.2-alpha`.
+  four `offset differs` errors.
 - `open()` now enforces its access mode: `sys_open` validates the flags
   (32-bit only, `O_RDONLY`/`O_WRONLY`/`O_RDWR`), `vfs_open` stores them on
   `fs::file`, and `vfs_read`/`vfs_write` reject the wrong direction with
@@ -119,7 +124,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   behaviour is not implemented (`O_CREAT`, `O_TRUNC`, ...) return `-EINVAL`
   instead of being silently ignored. `test_open_flags` proves a write on an
   `O_RDONLY` fd fails, writes the same bytes through an `O_WRONLY` fd, and
-  checks the file is unchanged. Patch bump for `0.1.2-alpha`.
+  checks the file is unchanged.
 - `ata_read_sectors` now takes a 32-bit sector count and rejects a zero
   count, more than 255 sectors, an LBA above the 28-bit limit, or a NULL
   buffer with `-EINVAL` (M10). The old `uint8_t` parameter silently
@@ -127,7 +132,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   spec's 0-means-256 form is rejected deliberately because this API's
   buffer contract is one sector per unit. The driver still has no caller,
   so the change is covered by the build and boot gate rather than a
-  userland probe. Patch bump for `0.1.2-alpha`.
+  userland probe.
 
 ## [0.1.1-alpha] - 2026-12-04
 
