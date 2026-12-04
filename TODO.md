@@ -4,34 +4,52 @@
 
 ---
 
+## VERSIONING PLAN
+
+Semantic Versioning, interpreted for the pre-1.0 alpha series:
+
+- **patch** — a bug fix, a hardening change, or a small increment on the
+  existing tier (`stat`/`fstat` + `kill`, M36, M39, M40, M37, M42,
+  H9/H10).
+- **minor** — a tier a user can actually feel: several syscalls *and* the
+  userland pieces that use them. `0.1.0` is the first usable release
+  (signal handlers, `pipe`, `dup2`, `errno.h`, job control), not merely the
+  next batch of syscalls.
+- **major** — the 1.0.0 milestone: stable ABI, or a breaking disk-format /
+  syscall change. Before 1.0, breaking changes still use a minor bump.
+
+| Logical step | Bump | Target version | Status |
+|--------------|------|----------------|--------|
+| `stat`/`fstat`, `kill` + default signal delivery, cppcheck/agent tooling | patch | `0.0.10-alpha` | released 2026-11-02 |
+| M40 orphan reparenting + init reaper, M36 PID 1 exit panic, M39 COW-safe `copy_to_user` | patch | `0.0.11-alpha` | released 2026-11-02 |
+| M37 string bounds, H9/H10 boot constants, M42 COW failure-counter corruption | patch | `0.0.12-alpha` | released 2026-11-03 |
+| Full POSIX signals (handlers, masks, `sigaction`, `SIGCHLD`, job control) incl. M41 orphan reaping, `pipe()`/`dup2()` + userland `errno.h`, `chdir`/`getcwd`, M38 (**first usable release**) | minor | `0.1.0-alpha` | released 2026-11-03 |
+| M46 pipe heap cap, L24 floppy read retry, L25 TTY line buffer, version accessors | patch | `0.1.1-alpha` | released 2026-12-04 |
+| H20 BIOS geometry probe, L23 SIGCHLD auto-reap + SA_NOCLDWAIT, L22 sessions (setsid/getsid + job-control boundaries), M35 malloc free list, M18 shell read errors, M17 userland errno + execve .bss mapping, M28 1 KiB bounce buffer, M31/L7 ABI layout pins, M47 open access modes, M10 ATA bounds, M7 driver/VMM errno values, M9 vfs_lseek positions | patch | `0.1.2-alpha` | released 2026-12-04 |
+| Shell redirections (`<`, `>`, `>>`) + open `O_CREAT`/`O_EXCL`/`O_TRUNC`/`O_APPEND` + L21 `vfs.cpp` cppcheck | minor | `0.2.0-alpha` | released 2026-12-05 |
+| POSIX timers + shared memory | minor | `0.3.0-alpha` | planned |
+| Stable ABI / breaking disk-format or syscall changes | major | `1.0.0` | future |
+
+Each individual fix also carries its own `**Bump**` row in `ISSUES.md`.
+
+---
+
 ## CRITICAL BUGS (Fix these first)
 
 See `ISSUES.md` for full details. These are the blockers:
 
-- [x] **Kernel truncated on boot** — stage2 now loads 200 sectors (kernel needs 167, gives headroom)
+- [x] **Kernel truncated on boot** — stage2 now loads 240 sectors (`KERNEL_SECTORS`; the 0.1.0 kernel needs ~212)
 - [x] **Task stack init order wrong** — reordered pushes to match context.asm pop order
 - [x] **Duplicate `outb()`** — removed duplicate definition in `arch/io.h`
 - [x] **UB in interrupt dispatch** — asm now passes regs pointer explicitly to C
 - [x] **`disk.asm` retry count uses address as counter** — changed to `mov si, 3`
 - [x] **E820 uninitialized EBX** — added `xor ebx, ebx` before loop
 - [x] **`kernel_stack_top` treated as value, not address** — changed to array declaration
-- [x] **No `copy_from_user`/`copy_to_user`** — `mm::copy_from_user` / `copy_to_user` / `strncpy_from_user` in all pointer-taking syscalls; real isolation still needs ring 3 (ISSUES.md C5)
+- [x] **User/kernel isolation** — standalone ring-3 user task, dedicated page directory, supervisor-only kernel mappings, and checked user access
 - [x] **CMake uses host compiler** — CMake now wraps the Makefiles, which pick `i686-elf-*` when available
 - [x] **flake.nix has no cross-compiler** — `nix develop .#cross` adds it; default shell fixed (hardening off, no SSE)
 
 ---
-
-## HIGH-PRIORITY FIXES
-
-- [ ] **Update `.clang-format`** — change to Allman braces (`BreakBeforeBraces: Allman`), add `UseTab: Never`
-- [x] **Add `ENOSYS=38`** to `kernel/include/errno_defs.hpp` and replaced hardcoded `-38`
-- [x] **Remove legacy dead files**: removed `main.cpp`, `kernel.asm`, `serial.cpp`, `printk.cpp`
-- [x] **Fix conflicting `serial_init` declarations** — removed dead `kernel.h` and `arch/serial.h`
-- [ ] **Export `Mutex` struct** from `kernel/sched/mutex.cpp` to a header so it's usable
-- [ ] **Add `-ENOSYS` handler** for unimplemented syscalls in `syscall_table.cpp` instead of null pointers
-- [x] **Fix `scripts/create-disk.sh`** — stop hiding `dd` errors with `2>/dev/null`
-- [x] **Fix all shell scripts** — add `set -euo pipefail` and `IFS=$'\n\t'`
-- [ ] **Add `kernel/build/` to `.gitignore`**
 
 ---
 
@@ -44,24 +62,24 @@ See `ISSUES.md` for full details. These are the blockers:
 
 ### Stage2 — flat binary build (ACTIVE)
 - [x] `bootloader/src/stage2/stage2.asm` — Real mode entry, menu, kernel load
-- [x] `bootloader/src/stage2/a20.asm` — Fast A20 (port 0x92 only — missing keyboard/BIOS fallback)
+- [x] ~~`bootloader/src/stage2/a20.asm`~~ — removed with the dead-code cluster (H18)
 - [x] `bootloader/src/stage2/disk.asm` — INT 13h CHS + LBA (has retry counter bug)
-- [x] `bootloader/src/stage2/fat32.asm` — FAT32 reader (has inverted branch bug)
+- [x] ~~`bootloader/src/stage2/fat32.asm`~~ — removed with the dead-code cluster (H18)
 - [x] `bootloader/src/stage2/font.asm`
 - [x] `bootloader/src/stage2/gdt.asm`
 - [x] `bootloader/src/stage2/graphics.asm` — VESA/VBE modes
 - [x] `bootloader/src/stage2/memory.asm` — E820 (has uninitialized EBX bug)
 - [x] `bootloader/src/stage2/menu.asm`
-- [x] `bootloader/src/stage2/mouse.asm`
+- [x] ~~`bootloader/src/stage2/mouse.asm`~~ — removed with the dead-code cluster (H18); the visual bootloader will grow its own
 - [x] `bootloader/src/stage2/multiboot.asm`
 - [x] `bootloader/src/stage2/pf2.asm`
 - [x] `bootloader/src/stage2/pmode.asm`
-- [x] `bootloader/src/stage2/png.asm` — STUB (zlib does nothing)
+- [x] ~~`bootloader/src/stage2/png.asm`~~ — removed with the dead-code cluster (H18)
 - [x] `bootloader/src/stage2/bmp.asm`
 - [x] `bootloader/src/stage2/theme.asm`
 - [x] `bootloader/src/stage2/video.asm`
 - [x] `bootloader/src/stage2/stage2_core.asm`
-- [x] `bootloader/src/stage2/stage2_main.asm` — Alternate entry
+- [x] ~~`bootloader/src/stage2/stage2_main.asm`~~ — removed with the dead-code cluster (H18)
 - [x] `bootloader/src/stage2/long_mode.asm` — Unused (32-bit only)
 - [x] `bootloader/src/stage2/Makefile`
 
@@ -86,7 +104,7 @@ Marked as `[x]` because files exist, but **none are compiled into the flat binar
 - [ ] Fix broken include paths in `gdt.cpp`, `paging.cpp`
 - [ ] Fix 20+ duplicate global symbols between `stage2_core.asm` and module files (for ELF build)
 - [ ] Add keyboard controller + BIOS fallback to A20 enable
-- [ ] Implement proper PNG zlib decompression
+- [ ] Implement proper PNG zlib decompression (ISSUES.md M43)
 - [ ] Add LBA fallback (detect geometry dynamically instead of hardcoded 18/2)
 
 ### Loader
@@ -108,16 +126,29 @@ Marked as `[x]` because files exist, but **none are compiled into the flat binar
 - [x] `bootloader/Makefile`
 - [x] `bootloader/src/common/constants.inc`
 - [x] `bootloader/src/common/macros.inc`
-- [ ] Fix `constants.inc` — `STAGE2_LOAD` should be `0x7E00` not `0x1000`; `STAGE2_SECTORS` should be `9` not `16`
+- [x] Fix `constants.inc` — `STAGE2_LOAD` is now `0x7E00` and stage1 uses
+      it; `STAGE2_SECTORS` is `9` and stage2 loads the full
+      `LOADER_SECTORS` region with a Makefile size check (H9, H10)
 
 ### UEFI bootloader
-- [x] `bootloader/src/uefi/uefi.asm` — STUB (section count mismatch, raw sizes = 0)
+- [x] ~~`bootloader/src/uefi/uefi.asm`~~ — removed with the dead-code cluster (H18)
 
-### GRUB boot files (alternative path)
-- [x] `boot/grub/grub.cfg`
-- [x] `boot/grub/grubenv`
-- [x] `boot/grub/themes/dit/theme.txt`
-- [x] `boot/grub/themes/dit/fonts/` (PF2 font files)
+### Visual bootloader (custom, no GRUB)
+
+Plan: make our own graphical boot experience. The stage1 → stage2 → loader
+path stays the only boot path. **Bump**: minor (new user-visible feature);
+natural home is with or after the `0.1.0-alpha` usable milestone.
+
+- [ ] VBE mode picker with a fallback chain (native → 1024x768 → 640x480 → VGA text)
+- [ ] Theme file (extend `bootloader/config/boot.cfg`): background, colours,
+      logo, font, timeout, default entry
+- [ ] Per-entry icons, kernel path, cmdline and theme override
+- [ ] Countdown bar any key interrupts; arrows/Enter/Esc/number keys; serial
+      VT100 parity with the current text menu
+- [ ] Splash screen + boot progress, mouse pointer (new work, built on `stage2.asm`)
+- [ ] Recovery / safe-mode entry that passes a flag on the kernel cmdline
+- [ ] Strict theme parsing: reject a malformed config loudly instead of
+      half-drawing (config parsing is in the CVE catalog)
 
 ---
 
@@ -161,10 +192,12 @@ Marked as `[x]` because files exist, but **none are compiled into the flat binar
 - [x] `kernel/arch/x86_64/mm/dma.cpp` — Stub
 - [x] `kernel/arch/x86_64/mm/tlb.asm`
 - [x] `kernel/arch/x86_64/mm/mtrr.asm`
-- [ ] Implement proper VMM with page fault handling
-- [ ] Implement proper slab/buddy allocator
+- [x] Implement proper VMM with page fault handling (demand paging, copy-on-write, `mm/vmm.cpp`)
+- [ ] Implement proper slab/buddy allocator (kernel heap is first-fit; user frames are a refcounted pool)
+- [ ] Grow the user frame pool: it is 2 MiB below 4 MiB (`VMM_FRAME_START`..`VMM_FRAME_END`), so user
+      space is capped at 512 pages and `pmm.cpp` is still unused (it would hand out frame 0)
 - [x] Implement `copy_from_user` / `copy_to_user` with address-space checks (`kernel/arch/x86_64/mm/uaccess.cpp`)
-- [ ] Make `heap_free` actually free memory
+- [x] Make `heap_free` actually free memory (first-fit with split and coalesce, `mm/heap.cpp`)
 
 ### Architecture — Device Drivers
 - [x] `kernel/arch/x86_64/dev/serial.cpp` — COM1-4
@@ -228,11 +261,19 @@ Marked as `[x]` because files exist, but **none are compiled into the flat binar
 - [x] `kernel/sched/exit.cpp`
 - [x] `kernel/sched/fork.cpp` — STUB (returns -ENOSYS)
 - [x] `kernel/sched/mutex.cpp` — Struct not exported, dead code
-- [ ] Implement fork() properly
-- [ ] Implement execve()
-- [ ] Implement waitpid()
+- [x] Implement fork() properly
+- [x] Implement execve() (static ELF32, `syscall/sys_execve.cpp`)
+- [x] Implement waitpid() (with `WNOHANG`)
 - [ ] Export Mutex struct to a header
-- [ ] Implement signal handling
+- [x] Implement signal handling (default actions, cooperative delivery)
+- [x] Signal handlers: `sigaction`, `sigprocmask`, `sigpending`, `sigsuspend`, `sigreturn`, SA_RESTART
+- [x] Faults raise real signals (SIGSEGV/SIGILL/SIGFPE/SIGBUS/SIGTRAP)
+- [x] Job control: process groups, stop/continue, `waitpid` WUNTRACED/WCONTINUED, console foreground group, ^C/^Z/^\
+- [x] `SIGCHLD` to the parent, and to init for reparented zombies (M41)
+- [ ] Preemptive scheduling (timer-driven; see `ISSUES.md` I2)
+- [x] Sessions (`setsid`) and orphaned process groups
+- [x] Reparent children to PID 1 when a task exits (M40)
+- [x] Panic when PID 1 exits instead of idling forever (M36)
 
 ### Syscalls
 - [x] `kernel/syscall/syscall.cpp` — Dispatcher
@@ -249,7 +290,10 @@ Marked as `[x]` because files exist, but **none are compiled into the flat binar
 - [x] `kernel/syscall/sys_getpid.cpp`
 - [x] `kernel/syscall/sys_getdents.cpp`
 - [x] `kernel/syscall/sys_fork.cpp` — STUB (returns -ENOSYS)
-- [ ] Implement: stat, fstat, execve, waitpid, mmap, munmap, brk, kill, ioctl
+- [x] Implement: execve, waitpid, mmap, munmap, brk
+- [x] Implement: stat, fstat
+- [x] Implement: kill (process or group)
+- [x] Implement: pipe, dup, dup2, chdir, getcwd, setpgid, getpgid
 - [x] Add `copy_from_user` / `copy_to_user` to all syscall handlers
 
 ### Kernel include headers
@@ -281,8 +325,11 @@ All kernel include headers exist (~80 files). See `PROJECT_STRUCTURE.md` for the
 - [x] `userland/include/syscall.h` — Syscall numbers + inline wrappers
 - [x] `userland/libc/include/stdio.h`
 - [x] `userland/libc/include/stdlib.h`
-- [ ] Add `errno.h` with `errno` variable
-- [ ] Add `string.h`, `unistd.h`, `fcntl.h`, `sys/stat.h`, `sys/types.h`
+- [x] Add `errno.h` (constants; wrappers return `-errno`)
+- [x] Add `signal.h` (`sigaction`, masks, `raise`, `pause`)
+- [x] Add an `errno` variable (M17; wrappers still return `-errno`, a `-1`-returning set is full-libc work)
+- [x] Add `sys/stat.h` (`struct stat`, `stat()`/`fstat()`)
+- [ ] Add `string.h`, `unistd.h`, `fcntl.h`, `sys/types.h`
 
 ### libc sources
 - [x] `userland/libc/src/stdio/printf.c`
@@ -291,10 +338,11 @@ All kernel include headers exist (~80 files). See `PROJECT_STRUCTURE.md` for the
 - [ ] Implement free()
 - [ ] Implement string ops (memcpy, memset, strlen, strcmp)
 - [ ] Implement read/write wrappers
+- [ ] Point userland `malloc()` at `brk()` instead of its static 64 KiB buffer
 
 ### Runtime
-- [x] `userland/crt0.asm` — No BSS clear, no stack setup (currently unused)
-- [ ] Fix crt0.asm to clear BSS, set up stack, call main(), then exit()
+- [x] `userland/crt0.asm` — clears BSS, receives argc/argv, calls `main`, then exits
+- [x] Standalone userland ELF build linked at `0x00400000`
 
 ### Binaries
 - [x] `userland/bin/init.c` — Init process
@@ -303,10 +351,12 @@ All kernel include headers exist (~80 files). See `PROJECT_STRUCTURE.md` for the
 - [ ] Add echo, mkdir, cp, mv, rm, pwd, etc.
 
 ### Shell
-- [x] `userland/shell/main.c` — Shell with builtins: cd, echo, exit, help, ls, cat
+- [x] `userland/shell/main.c` — Job-control shell: programs, `|` pipelines, `&`, `jobs`/`fg`/`bg`, builtins `cat`, `cd`, `echo`, `exit`, `export`, `ls`, `pwd`
+- [x] Shell: redirections (`<`, `>`, `>>`)
+- [ ] Shell: `$?`, a `PATH` search
 - [ ] Fix silent error swallowing (getdents/read errors treated as EOF)
 - [ ] Add proper command parser
-- [ ] Add I/O redirection support
+- [x] Add I/O redirection support
 
 ---
 
@@ -325,13 +375,12 @@ All kernel include headers exist (~80 files). See `PROJECT_STRUCTURE.md` for the
 ### Nix flake
 - [x] `flake.nix` + `flake.lock`
 - [x] Add `i686-elf-gcc` cross-compiler package (`devShells.cross`)
-- [ ] Add grub package (xorriso, mtools, clang-tools already added)
 - [ ] Add formatter and check outputs
 
 ### Scripts
 - [x] `scripts/build.sh`
 - [x] `scripts/create-disk.sh`
-- [x] `scripts/qemu-test.sh` — QEMU integration test (boot, shell commands, tab completion, stress, poweroff)
+- [x] `scripts/qemu-test.sh` — QEMU integration test (boot, self-test, shell commands, tab completion, cd/pwd, programs, pipelines, ^C/^Z job control, stress, poweroff)
 - [x] `scripts/run-qemu.sh`
 - [ ] `scripts/check-toolchain.sh` — Referenced in docs but doesn't exist
 - [ ] `scripts/run-qemu-debug.sh`
@@ -359,7 +408,7 @@ All kernel include headers exist (~80 files). See `PROJECT_STRUCTURE.md` for the
 - [ ] `.vscode/launch.json`
 
 ### Config system
-- [ ] All files in `config/` — directory is empty, no Kconfig system exists
+- [ ] Kconfig system (`config/` currently holds only `cppcheck-suppressions.txt`)
 
 ### Tests
 - [ ] All files in `tests/` — directory is empty, no tests exist
@@ -383,13 +432,13 @@ All kernel include headers exist (~80 files). See `PROJECT_STRUCTURE.md` for the
 
 ## KNOWN ISSUES (See `ISSUES.md` for full catalog)
 
-The file `ISSUES.md` contains a comprehensive audit with 13 critical, ~25 high, ~30 medium, and ~15 low-priority issues. Key categories:
+The file `ISSUES.md` is the open-issue catalog, grouped by severity. Key categories:
 
 - **Bootloader**: Kernel truncation, FAT32 inverted branch, E820 uninitialized EBX, disk.asm retry counter, PNG zlib stub, UEFI PE header broken
 - **Kernel**: Task stack init order wrong, duplicate outb(), UB in interrupt dispatch, kernel_stack_top as value not address, heap_free no-op, Mutex not exported, conflicting serial_init declarations
-- **Syscall**: No user pointer validation, missing ENOSYS, hardcoded errno values, 10 syscalls unimplemented
+- **Syscall**: every syscall in `syscall_numbers.hpp` has a handler, including signal handlers, job control, pipes and the working directory. User pointers are validated through `mm::copy_*_user` / `mm::user_range_ok`
 - **Build system**: CMake uses host compiler, flake.nix missing cross-compiler, .clang-format wrong brace style, shell scripts missing set -euo pipefail, missing scripts referenced in docs
-- **Userland**: No errno.h, error returns silently swallowed, _exit() calls inline exit(), crt0.asm no BSS clear
+- **Userland**: `_exit()` calls inline `exit()`
 
 ---
 
@@ -405,22 +454,25 @@ The file `ISSUES.md` contains a comprehensive audit with 13 critical, ~25 high, 
 - [ ] Fix `.clang-format` and run as part of CI
 
 ### Phase 2: POSIX Core — Process model & syscalls
-- [ ] Implement fork() with proper address space cloning
-- [ ] Implement execve() with ELF loader for user binaries
-- [ ] Implement waitpid() for process lifecycle
-- [ ] Implement brk()/mmap()/munmap() for heap management
-- [ ] Implement stat()/fstat() for file metadata
-- [ ] Implement kill() and signal delivery
-- [ ] Implement ioctl() for device control
-- [ ] Implement pipe() and FIFO for inter-process communication
-- [ ] Full POSIX signal handling (sigaction, sigpending, sigsuspend)
+- [x] Implement fork() with proper address space cloning (copy-on-write)
+- [x] Implement execve() with ELF loader for user binaries (static ELF32 only)
+- [x] Implement waitpid() for process lifecycle
+- [x] Implement brk()/mmap()/munmap() for heap management (anonymous memory only)
+- [x] Implement stat()/fstat() for file metadata
+- [x] Implement kill() and signal delivery (default actions, cooperative)
+- [x] Implement ioctl() for device control (fds 0-2: console modes and power off)
+- [x] Implement pipe() for inter-process communication (anonymous pipes)
+- [ ] Named FIFOs (`mkfifo`)
+- [x] Full POSIX signal handling (sigaction, sigpending, sigsuspend)
+- [x] dup()/dup2() and fd 0-2 as ordinary files
+- [x] chdir()/getcwd() with per-process working directory
 - [ ] POSIX timers (setitimer, nanosleep)
 - [ ] Shared memory (shmget, shmat, shmdt)
 
 ### Phase 3: Memory Management
 - [ ] Slab allocator for small kernel objects
 - [ ] Buddy allocator for physical page management
-- [ ] Demand paging with page fault handler
+- [x] Demand paging with page fault handler
 - [ ] Swap space and swap file support
 - [ ] Memory-mapped files (mmap of regular files)
 - [ ] mprotect() for per-page permissions
@@ -450,11 +502,11 @@ The file `ISSUES.md` contains a comprehensive audit with 13 critical, ~25 high, 
 - [ ] Quotas
 
 ### Phase 5: Userland Environment
-- [ ] User/kernel privilege separation (ring 3)
-- [ ] Separate page tables per process
-- [ ] Full POSIX libc (stdio, stdlib, string, unistd, signal, time, math, locale)
+- [x] User/kernel privilege separation (ring 3)
+- [x] Separate page tables per process
+- [ ] Full POSIX libc (stdio, stdlib, string, unistd, signal, time, math, locale; wrappers return `-1` with `errno` set, unlike the in-tree raw `-errno`)
 - [ ] Dynamic linker (ld.so) for shared libraries
-- [ ] crt0 with BSS clear, argc/argv, proper exit
+- [x] crt0 with BSS clear, argc/argv, proper exit
 - [ ] Init system (PID 1 that reaps orphans)
 - [ ] Service manager (launch daemons, dependencies, supervision)
 - [ ] Login manager (getty, login, session management)
@@ -594,7 +646,6 @@ The file `ISSUES.md` contains a comprehensive audit with 13 critical, ~25 high, 
 - [x] Integration tests (QEMU smoke tests) — `scripts/qemu-test.sh`
 - [ ] Coverage reporting (gcov)
 - [ ] Kconfig / menuconfig build configuration
-- [ ] ISOLINUX/GRUB/Limine boot support
 - [ ] Bootable ISO generation
 - [ ] initramfs / initrd support
 - [ ] Package manager for userland

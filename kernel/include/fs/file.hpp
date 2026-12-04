@@ -11,8 +11,10 @@ struct inode;
 struct dentry;
 
 /** Open file: one per fd, links to dentry/inode and holds position */
-struct file {
+struct file
+{
     uint32_t f_flags;
+    uint32_t f_refcount; /* shared with a forked child's fd table */
     uint64_t f_pos;
     dentry* f_dentry;
     inode* f_inode;

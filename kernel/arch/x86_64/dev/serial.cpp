@@ -5,6 +5,7 @@
 
 #include "dev/serial.hpp"
 #include "arch/x86_64/io.hpp"
+#include "errno_defs.hpp"
 #include <stdint.h>
 
 namespace dev
@@ -39,6 +40,7 @@ static volatile uint8_t s_rx_buf[RX_BUF_SIZE];
 static volatile uint32_t s_rx_head;
 static volatile uint32_t s_rx_tail;
 static void (*s_rx_handler)();
+static bool (*s_rx_filter)(uint8_t);
 
 static uint16_t base(int port)
 {
@@ -47,7 +49,8 @@ static uint16_t base(int port)
 
 void serial_init()
 {
-    for (int p = 0; p < 2; p++) {
+    for (int p = 0; p < 2; p++)
+    {
         uint16_t b = base(p);
         arch::outb(b + UART_IER, 0);
         arch::outb(b + UART_LCR, LCR_DLAB);
@@ -59,19 +62,24 @@ void serial_init()
     }
 }
 
-void serial_enable_rx_irq(void (*handler)())
+void serial_enable_rx_irq(void (*handler)(), bool (*filter)(uint8_t byte))
 {
     s_rx_handler = handler;
+    s_rx_filter = filter;
     arch::outb(COM1 + UART_IER, IER_RX_AVAILABLE);
 }
 
 void serial_irq()
 {
     bool got = false;
-    while (arch::inb(COM1 + UART_LSR) & LSR_DATA_READY) {
+    while (arch::inb(COM1 + UART_LSR) & LSR_DATA_READY)
+    {
         uint8_t byte = arch::inb(COM1 + UART_DATA);
+        if (s_rx_filter && s_rx_filter(byte))
+            continue;
         uint32_t head = s_rx_head;
-        if (head - s_rx_tail < RX_BUF_SIZE) { // drop input when full
+        if (head - s_rx_tail < RX_BUF_SIZE)
+        { // drop input when full
             s_rx_buf[head % RX_BUF_SIZE] = byte;
             s_rx_head = head + 1;
         }
@@ -85,7 +93,7 @@ int serial_rx_pop()
 {
     uint32_t tail = s_rx_tail;
     if (tail == s_rx_head)
-        return -1;
+        return -EAGAIN;
     int byte = s_rx_buf[tail % RX_BUF_SIZE];
     s_rx_tail = tail + 1;
     return byte;
@@ -94,14 +102,16 @@ int serial_rx_pop()
 void serial_putchar(int port, char c)
 {
     uint16_t b = base(port);
-    while (!(arch::inb(b + UART_LSR) & LSR_THR_EMPTY)) {
+    while (!(arch::inb(b + UART_LSR) & LSR_THR_EMPTY))
+    {
     }
     arch::outb(b + UART_DATA, (unsigned char)c);
 }
 
 void serial_puts(int port, const char* str)
 {
-    while (*str) {
+    while (*str)
+    {
         serial_putchar(port, *str);
         if (*str == '\n')
             serial_putchar(port, '\r');

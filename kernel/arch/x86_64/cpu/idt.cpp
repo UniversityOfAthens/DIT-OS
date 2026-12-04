@@ -4,6 +4,7 @@
 
 #include "arch/x86_64/idt.hpp"
 #include "arch/x86_64/pic.hpp"
+#include "sched/signal.hpp"
 #include <stdint.h>
 
 extern "C" void load_idt(void* descriptor);
@@ -31,7 +32,8 @@ void idt_load()
 
 void idt_init()
 {
-    for (int i = 0; i < 256; i++) {
+    for (int i = 0; i < 256; i++)
+    {
         uint32_t offset = idt_stub_addrs[i];
         uint8_t* e = idt_entries + i * 8;
         e[0] = offset & 0xFF;
@@ -56,17 +58,24 @@ extern "C" void interrupt_handler(uint32_t vector, uint32_t error_code,
 extern "C" void interrupt_dispatch(uint32_t vector, uint32_t error_code,
                                    uint32_t* regs)
 {
-    if (vector == SYSCALL_VECTOR) {
+    if (vector == SYSCALL_VECTOR)
+    {
         syscall_entry(regs);
         return;
     }
-    if (vector >= IRQ_BASE && vector < IRQ_BASE + IRQ_COUNT) {
+    if (vector >= IRQ_BASE && vector < IRQ_BASE + IRQ_COUNT)
+    {
         uint8_t irq = static_cast<uint8_t>(vector - IRQ_BASE);
         if (pic_is_spurious(irq))
             return;
         pic_eoi(irq);
     }
     interrupt_handler(vector, error_code, regs);
+    /* There is no preemption, so returning to ring 3 from an IRQ or fault is
+     * the only chance to act on a signal raised meanwhile (^C on a task
+     * spinning in user mode, or the fault's own signal). */
+    if ((regs[FRAME_CS] & 3u) != 0)
+        (void)sched::signal_handle_pending(regs);
 }
 
 } // namespace arch

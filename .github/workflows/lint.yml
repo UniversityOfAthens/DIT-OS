@@ -2,7 +2,7 @@ name: Lint
 
 on:
   push:
-    branches: [main, dev]
+    branches: [main, develop]
   pull_request:
   workflow_dispatch:
 
@@ -36,6 +36,19 @@ jobs:
           pipx run "clang-format==${CLANG_FORMAT_VERSION}" \
             --dry-run -Werror "${sources[@]}"
 
+  cppcheck:
+    name: cppcheck
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install cppcheck
+        run: sudo apt-get update && sudo apt-get install -y cppcheck
+
+      - name: Static analysis gate
+        run: scripts/cppcheck.sh
+
   shellcheck:
     name: shellcheck
     runs-on: ubuntu-24.04
@@ -67,8 +80,7 @@ jobs:
       - name: NASM files declare BITS
         run: |
           set -euo pipefail
-          # Only files the build assembles; the other bootloader/src/stage2
-          # and uefi modules are dead code (ISSUES.md H18).
+          # Only files the build assembles.
           mapfile -t files < <(git ls-files 'kernel/*.asm' \
             bootloader/src/stage1/stage1.asm \
             bootloader/src/stage2/stage2.asm \
@@ -91,7 +103,7 @@ jobs:
         run: |
           set -euo pipefail
           bad=0
-          if git grep -nIE '[[:space:]]+$' -- ':!boot/grub/grubenv'; then
+          if git grep -nIE '[[:space:]]+$'; then
             echo "::error::trailing whitespace (lines above)"
             bad=1
           fi
@@ -102,7 +114,7 @@ jobs:
               echo "::error file=$f::missing final newline"
               bad=1
             fi
-          done < <(git ls-files ':!boot/grub/grubenv')
+          done < <(git ls-files)
           exit "$bad"
 
       - name: Syscall numbers match between kernel and userland

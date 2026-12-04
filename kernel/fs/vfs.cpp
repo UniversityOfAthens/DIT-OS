@@ -30,7 +30,8 @@ static int kstrcmp(const char* a, const char* b)
         return 0;
     if (!a || !b)
         return a ? 1 : -1;
-    while (*a && (*a == *b)) {
+    while (*a && (*a == *b))
+    {
         a++;
         b++;
     }
@@ -43,7 +44,8 @@ static mount* s_root_mount = nullptr;
 
 static fs_type* find_fs_type(const char* name)
 {
-    for (fs_type* t = s_fs_types; t; t = t->next) {
+    for (fs_type* t = s_fs_types; t; t = t->next)
+    {
         if (!t->name)
             continue;
         if (kstrcmp(t->name, name) == 0)
@@ -87,7 +89,8 @@ static inode* traverse_path(const char* path, dentry** out_dentry)
     curr_d->d_inode = curr_ino;
 
     // Special-case "/" -> root.
-    if (path[0] == '/' && path[1] == '\0') {
+    if (path[0] == '/' && path[1] == '\0')
+    {
         if (out_dentry)
             *out_dentry = curr_d;
         return curr_ino;
@@ -99,12 +102,15 @@ static inode* traverse_path(const char* path, dentry** out_dentry)
 
     // Each dentry owns one reference on its parent, so dentry_put() on the
     // leaf releases every ancestor that is no longer shared.
-    for (;;) {
+    for (;;)
+    {
         char name[256];
         uint32_t n = 0;
 
-        while (*p && *p != '/') {
-            if (n == sizeof(name) - 1) {
+        while (*p && *p != '/')
+        {
+            if (n == sizeof(name) - 1)
+            {
                 dentry_put(curr_d); // component too long (ENAMETOOLONG)
                 return nullptr;
             }
@@ -116,15 +122,18 @@ static inode* traverse_path(const char* path, dentry** out_dentry)
             break;
 
         /* Skip "."; treat ".." as parent directory (POSIX path semantics). */
-        if (kstrcmp(name, ".") == 0) {
+        if (kstrcmp(name, ".") == 0)
+        {
             while (*p == '/')
                 p++;
             if (!*p)
                 break;
             continue;
         }
-        if (kstrcmp(name, "..") == 0) {
-            if (curr_d->d_parent) {
+        if (kstrcmp(name, "..") == 0)
+        {
+            if (curr_d->d_parent)
+            {
                 dentry* old = curr_d;
                 curr_d = curr_d->d_parent;
                 curr_d->d_refcnt++; // keep parent alive past dentry_put(old)
@@ -138,13 +147,15 @@ static inode* traverse_path(const char* path, dentry** out_dentry)
             continue;
         }
 
-        if (!curr_ino->i_ops || !curr_ino->i_ops->lookup) {
+        if (!curr_ino->i_ops || !curr_ino->i_ops->lookup)
+        {
             dentry_put(curr_d);
             return nullptr;
         }
 
         dentry* next_d = alloc_dentry();
-        if (!next_d) {
+        if (!next_d)
+        {
             dentry_put(curr_d);
             return nullptr;
         }
@@ -155,7 +166,8 @@ static inode* traverse_path(const char* path, dentry** out_dentry)
 
         // Lookup child inode by name inside curr_ino's inode ops.
         int rc = curr_ino->i_ops->lookup(curr_ino, next_d);
-        if (rc < 0 || !next_d->d_inode) {
+        if (rc < 0 || !next_d->d_inode)
+        {
             dentry_put(next_d); // also releases curr_d
             return nullptr;
         }
@@ -182,27 +194,107 @@ inode* vfs_path_lookup(const char* path, dentry** out_dentry)
     return traverse_path(path, out_dentry);
 }
 
+int vfs_create(const char* path, int mode)
+{
+    if (!path || path[0] != '/')
+        return -EINVAL;
+
+    /* Bound the path before walking it: syscalls cap paths at the same size,
+     * and it also bounds the final component to dentry::d_name. */
+    uint32_t len = 0;
+    while (path[len])
+    {
+        if (len == sizeof(dentry::d_name) - 1)
+            return -ENAMETOOLONG;
+        len++;
+    }
+    if (len == 0 || path[len - 1] == '/')
+        return -EINVAL;
+
+    uint32_t slash = len;
+    while (slash > 0 && path[slash - 1] != '/')
+        slash--;
+    if (slash == 0)
+        return -EINVAL;
+
+    const char* name = path + slash;
+    if (kstrcmp(name, ".") == 0 || kstrcmp(name, "..") == 0)
+        return -EINVAL;
+
+    /* The parent path keeps its leading slash and drops the final
+     * component; "/foo" has the parent "/". */
+    char parent[sizeof(dentry::d_name)];
+    uint32_t plen = 0;
+    if (slash == 1)
+    {
+        parent[plen++] = '/';
+    }
+    else
+    {
+        for (uint32_t i = 0; i + 1 < slash; i++)
+            parent[plen++] = path[i];
+    }
+    parent[plen] = '\0';
+
+    dentry* pd = nullptr;
+    inode* pino = vfs_path_lookup(parent, &pd);
+    if (!pino || !pd)
+        return -ENOENT;
+    if ((pino->i_mode & S_IFMT) != S_IFDIR)
+    {
+        dentry_put(pd);
+        return -ENOTDIR;
+    }
+    if (!pino->i_ops || !pino->i_ops->create)
+    {
+        dentry_put(pd);
+        return -EINVAL;
+    }
+
+    dentry* target = alloc_dentry();
+    if (!target)
+    {
+        dentry_put(pd);
+        return -ENOMEM;
+    }
+    uint32_t n = 0;
+    while (n < sizeof(target->d_name) - 1 && name[n])
+    {
+        target->d_name[n] = name[n];
+        n++;
+    }
+    target->d_name[n] = '\0';
+
+    int rc = pino->i_ops->create(pino, target, mode);
+    dentry_put(target);
+    dentry_put(pd);
+    return rc;
+}
+
 file* vfs_open(const char* path, int flags)
 {
-    (void)flags;
     dentry* d = nullptr;
     inode* ino = vfs_path_lookup(path, &d);
     if (!ino || !d)
         return nullptr;
 
     file* f = (file*)mm::kmalloc(sizeof(file));
-    if (!f) {
+    if (!f)
+    {
         dentry_put(d);
         return nullptr;
     }
     for (uint32_t i = 0; i < sizeof(file); i++)
         ((uint8_t*)f)[i] = 0;
 
+    f->f_flags = static_cast<uint32_t>(flags);
     f->f_pos = 0;
+    f->f_refcount = 1;
     f->f_dentry = d;
     f->f_inode = ino;
     f->f_ops = ino->i_file_ops;
-    if (f->f_ops && f->f_ops->open && f->f_ops->open(ino, f) < 0) {
+    if (f->f_ops && f->f_ops->open && f->f_ops->open(ino, f) < 0)
+    {
         dentry_put(d);
         mm::kfree(f);
         return nullptr;
@@ -214,6 +306,13 @@ void vfs_close(file* f)
 {
     if (!f)
         return;
+    /* A forked child holds its own reference to the same file, so the last
+     * one to close is the one that releases it. */
+    if (f->f_refcount > 1)
+    {
+        f->f_refcount--;
+        return;
+    }
     if (f->f_ops && f->f_ops->release)
         f->f_ops->release(f->f_inode, f);
     if (f->f_dentry)
@@ -225,6 +324,10 @@ int vfs_read(file* f, void* buf, uint32_t size)
 {
     if (!f || !f->f_ops || !f->f_ops->read)
         return -EINVAL;
+    /* O_RDONLY and O_RDWR may read; O_WRONLY and an unknown mode may not. */
+    uint32_t access = f->f_flags & O_ACCMODE;
+    if (access != O_RDONLY && access != O_RDWR)
+        return -EBADF;
     return f->f_ops->read(f, buf, size);
 }
 
@@ -232,29 +335,80 @@ int vfs_write(file* f, const void* buf, uint32_t size)
 {
     if (!f || !f->f_ops || !f->f_ops->write)
         return -EINVAL;
+    /* O_WRONLY and O_RDWR may write; O_RDONLY and an unknown mode may not. */
+    uint32_t access = f->f_flags & O_ACCMODE;
+    if (access != O_WRONLY && access != O_RDWR)
+        return -EBADF;
+    /* O_APPEND moves the position to EOF before every write. Pipes and the
+     * console have no inode and no meaningful append position. */
+    if (f->f_flags & O_APPEND)
+    {
+        if (!f->f_inode)
+            return -ESPIPE;
+        f->f_pos = f->f_inode->i_size;
+    }
     return f->f_ops->write(f, buf, size);
+}
+
+int vfs_truncate(file* f)
+{
+    if (!f || !f->f_ops || !f->f_ops->truncate)
+        return -EINVAL;
+    /* Truncation changes file contents, so it needs write access. */
+    uint32_t access = f->f_flags & O_ACCMODE;
+    if (access != O_WRONLY && access != O_RDWR)
+        return -EBADF;
+    return f->f_ops->truncate(f);
 }
 
 int64_t vfs_lseek(file* f, int64_t offset, int whence)
 {
     if (!f)
         return -EINVAL;
-    const int SEEK_SET = 0;
-    const int SEEK_CUR = 1;
-    const int SEEK_END = 2;
+    /* Pipes and the console have no inode and no position (POSIX ESPIPE);
+     * VFS_SEEK_END below would dereference the missing inode. */
+    if (!f->f_inode)
+        return -ESPIPE;
 
-    uint64_t new_pos = 0;
-    if (whence == SEEK_SET) {
-        new_pos = (uint64_t)offset;
-    } else if (whence == SEEK_CUR) {
-        new_pos = (uint64_t)((int64_t)f->f_pos + offset);
-    } else if (whence == SEEK_END) {
-        new_pos = (uint64_t)f->f_inode->i_size + (uint64_t)offset;
-    } else {
+    /* Work in a signed position: the result must be non-negative and fit in
+     * int64_t, so neither a negative offset nor a huge one can wrap the
+     * uint64_t f_pos into an out-of-range value. */
+    int64_t base;
+    if (whence == VFS_SEEK_SET)
+    {
+        base = 0;
+    }
+    else if (whence == VFS_SEEK_CUR)
+    {
+        if (f->f_pos > (uint64_t)INT64_MAX)
+            return -EINVAL;
+        base = (int64_t)f->f_pos;
+    }
+    else if (whence == VFS_SEEK_END)
+    {
+        if (f->f_inode->i_size > (uint64_t)INT64_MAX)
+            return -EINVAL;
+        base = (int64_t)f->f_inode->i_size;
+    }
+    else
+    {
         return -EINVAL;
     }
-    f->f_pos = new_pos;
-    return (int64_t)f->f_pos;
+
+    /* base >= 0, so -base is representable. A negative result is EINVAL
+     * (POSIX); the positive check keeps base + offset from overflowing. */
+    if (offset < 0)
+    {
+        if (offset < -base)
+            return -EINVAL;
+    }
+    else if (base > INT64_MAX - offset)
+    {
+        return -EINVAL;
+    }
+    int64_t new_pos = base + offset;
+    f->f_pos = (uint64_t)new_pos;
+    return new_pos;
 }
 
 int namei(const char* path, uint32_t flags, dentry** out_dentry,
@@ -276,7 +430,8 @@ void dentry_put(dentry* d)
 {
     // Freeing a dentry drops the reference it holds on its parent, so walk up
     // the chain instead of recursing.
-    while (d) {
+    while (d)
+    {
         if (d->d_refcnt == 0)
             core::panic("dentry_put: refcount underflow");
         if (--d->d_refcnt > 0)
@@ -303,15 +458,11 @@ int vfs_readdir(file* f, dirent* de)
     return f->f_ops->readdir(f, de);
 }
 
-int vfs_stat(const char* path, struct stat* st)
+void vfs_stat_inode(const inode* ino, struct stat* st)
 {
-    if (!path || !st)
-        return -EINVAL;
-    dentry* d = nullptr;
-    inode* ino = vfs_path_lookup(path, &d);
-    if (!ino || !d)
-        return -ENOENT;
-
+    // The result is copied to user space: zero it so no stale kernel data
+    // leaks through a field (or padding) that is not set below.
+    *st = {};
     st->st_ino = ino->i_ino;
     st->st_mode = ino->i_mode;
     st->st_nlink = ino->i_nlink;
@@ -325,7 +476,18 @@ int vfs_stat(const char* path, struct stat* st)
     st->st_dev = 0;
     st->st_rdev = 0;
     st->st_blksize = 0;
+}
 
+int vfs_stat(const char* path, struct stat* st)
+{
+    if (!path || !st)
+        return -EINVAL;
+    dentry* d = nullptr;
+    inode* ino = vfs_path_lookup(path, &d);
+    if (!ino || !d)
+        return -ENOENT;
+
+    vfs_stat_inode(ino, st);
     dentry_put(d);
     return 0;
 }
@@ -390,8 +552,10 @@ int unregister_filesystem(fs_type* type)
     if (!type)
         return -EINVAL;
     fs_type** pp = &s_fs_types;
-    while (*pp) {
-        if (*pp == type) {
+    while (*pp)
+    {
+        if (*pp == type)
+        {
             *pp = type->next;
             type->next = nullptr;
             return 0;

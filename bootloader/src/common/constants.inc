@@ -3,12 +3,12 @@
 ; =============================================================================
 ; Memory addresses
 ORG_ADDR         equ 0x7C00      ; Stage1 load address
-STAGE2_LOAD      equ 0x1000     ; Stage2 load address
+STAGE2_LOAD      equ 0x7E00      ; Stage2 load address (stage1 jumps here)
 KERNEL_LOAD      equ 0x100000   ; Kernel load address (1MB)
 ; Disk
 SECTOR_SIZE      equ 512
 STAGE2_SECTORS   equ 9           ; Actual: 9 sectors (matches Makefile)
-KERNEL_SECTORS   equ 200         ; Actual: ~167 sectors, 200 with headroom
+KERNEL_SECTORS   equ 320         ; Actual: ~254-258 sectors (toolchain-dependent)
 ; Video
 VIDEO_MEM        equ 0xB8000     ; Text mode video memory
 VIDEO_COLS       equ 80

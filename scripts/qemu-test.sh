@@ -20,6 +20,7 @@ readonly DISK="${1:-$ROOT/bootloader/build/disk.img}"
 readonly TIMEOUT="${QEMU_TEST_TIMEOUT:-30}"
 readonly STRESS="${QEMU_TEST_STRESS:-100}"
 readonly HELLO_TEXT="Hello from DIT-OS ramfs."
+readonly HELLO_BYTES=$(( ${#HELLO_TEXT} + 1 ))
 readonly POLL_INTERVAL=0.05
 
 WORK_DIR="$(mktemp -d)"
@@ -101,8 +102,32 @@ main() {
     expect_after 0 "Boot DIT-OS"
     pass
 
+    STEP="userland self-test: stat/fstat"
+    # The init program exercises the process model before starting the shell,
+    # so it only runs after the boot menu is dismissed. The stat line reports
+    # the size of the seeded hello.txt, which stat() reads back from ramfs.
+    run_expect '\r' "^\\[selftest\\] stat: /hello\\.txt ${HELLO_BYTES} bytes\$"
+    pass
+
+    STEP="userland self-test: kill"
+    # A child kills itself with SIGKILL; waitpid() must decode the signal
+    # status (9) through the POSIX encoding.
+    expect_after 0 '^\[selftest\] kill: SIGKILL status 9$'
+    pass
+
+    STEP="userland self-test (brk, mmap, fork, execve, waitpid, stat, kill, security)"
+    expect_after 0 '^\[selftest\] ok$'
+    # The ok line alone is not trustworthy: the failures counter lives on a
+    # page fork() makes copy-on-write, and a COW refcount bug once corrupted
+    # it back to 0 while FAIL lines were already printed (M42, fixed). Keep
+    # scanning the log so a failing self-test can never pass this gate.
+    if tr -d '\r' < "$LOG" | grep -aq '^\[selftest\] FAIL'; then
+        fail "self-test printed FAIL lines"
+    fi
+    pass
+
     STEP="kernel reaches shell"
-    run_expect '\r' 'user@dit'
+    expect_after 0 'user@dit'
     pass
 
     STEP="echo"
@@ -121,6 +146,36 @@ main() {
     run_expect 'cat no-such-file\r' '^cat: cannot open file$'
     pass
 
+    STEP="redirection (<, >, >>)"
+    # The shell opens redirections in the child; O_CREAT/O_TRUNC/O_APPEND
+    # are the kernel half of the feature.
+    run_expect 'echo redirected > /redir.txt\r' 'user@dit'
+    run_expect 'cat /redir.txt\r' '^redirected$'
+    run_expect 'cat < /redir.txt\r' '^redirected$'
+    run_expect 'echo appended >> /redir.txt\r' 'user@dit'
+    local offset
+    offset="$(log_size)"
+    send 'cat /redir.txt\r'
+    expect_after "$offset" '^redirected$'
+    expect_after "$offset" '^appended$'
+    run_expect 'cat /redir.txt > /copy.txt\r' 'user@dit'
+    offset="$(log_size)"
+    send 'cat /copy.txt\r'
+    expect_after "$offset" '^redirected$'
+    expect_after "$offset" '^appended$'
+    run_expect 'cat < /no-such-file\r' '^sh: /no-such-file: cannot open$'
+    run_expect 'cd / > /redir.txt\r' \
+        '^sh: cd: redirection is not supported for this builtin$'
+    pass
+
+    STEP="read and getdents errors are reported"
+    # getdents() on a regular file (-ENOTDIR) and read() on a directory
+    # (-EISDIR) return errors; treating them as EOF would silently print
+    # nothing. Both messages go to fd 2.
+    run_expect 'ls hello.txt\r' '^ls: hello\.txt: cannot read directory$'
+    run_expect 'cat /\r' '^cat: read error$'
+    pass
+
     STEP="tab completes command and file"
     run_expect 'ca\thel\t\r' "^$HELLO_TEXT\$"
     pass
@@ -128,6 +183,84 @@ main() {
     STEP="tab lists ambiguous commands"
     run_expect 'e\t' 'echo  exit  export'
     send '\003'
+    pass
+
+    STEP="cd and pwd (kernel working directory)"
+    run_expect 'cd home\r' 'user@dit'
+    run_expect 'pwd\r' '^/home$'
+    run_expect 'cat notes.txt\r' '^Notes live in /home\.$'
+    run_expect 'cd ..\r' 'user@dit'
+    run_expect 'pwd\r' '^/$'
+    run_expect 'cd nowhere\r' '^cd: nowhere: No such file or directory$'
+    pass
+
+    STEP="shell parser limits"
+    # Argument and pipeline counts are bounded (Baron Samedit class): an
+    # over-long command line is refused, never split past its buffers.
+    run_expect 'echo 1 2 3 4 5 6 7 8 9\r' '^sh: syntax error$'
+    run_expect 'echo a | echo b | echo c | echo d | echo e\r' '^sh: syntax error$'
+    run_expect 'echo "unterminated\r' '^sh: syntax error$'
+    run_expect 'echo one & echo two\r' '^sh: syntax error$'
+    pass
+
+    STEP="run a program"
+    run_expect 'greeter\r' '^\[selftest\] execve: greeter \(argc=1\)$'
+    run_expect 'nosuch\r' '^nosuch: command not found$'
+    pass
+
+    STEP="pipeline (pipe + dup2)"
+    run_expect 'cat hello.txt | greeter read\r' "^greeter got: $HELLO_TEXT\$"
+    pass
+
+    # "greeter read" prints its ready line just before it blocks in read(),
+    # so input sent after that line reaches the job, not the shell.
+    STEP="foreground job reads the console"
+    run_expect 'greeter read\r' '^greeter: reading$'
+    run_expect 'typed-line\r' '^greeter got: typed-line$'
+    pass
+
+    # A caught signal interrupts a canonical console read: the job's parent
+    # signals the reader as soon as it blocks (before any input is typed),
+    # read() returns -EINTR, and the retry completes a fresh line normally.
+    # The TTY line buffer itself (L25) is not reachable from a serial-driven
+    # signal: INTR/QUIT/SUSP flush it per POSIX (covered by review).
+    STEP="signal interrupts a console read"
+    run_expect 'greeter ttyline\r' '^greeter: ttyline-1$'
+    local offset
+    offset="$(log_size)"
+    send 'ab'
+    send 'cd\r'
+    expect_after "$offset" 'greeter got: abcd'
+    expect_after "$offset" 'greeter: ttyline-ok'
+    pass
+
+    STEP="Ctrl+C ends the foreground job"
+    run_expect 'greeter read\r' '^greeter: reading$'
+    run_expect '\003' '^\^C$'
+    # If the job survived, it would read this line instead of the shell.
+    run_expect 'echo after-intr\r' '^after-intr$'
+    pass
+
+    STEP="Ctrl+Z stops, jobs lists, fg resumes"
+    run_expect 'greeter read\r' '^greeter: reading$'
+    run_expect '\032' '^\[1\]\+ +Stopped +greeter read$'
+    run_expect 'jobs\r' '^\[1\]\+ +Stopped +greeter read$'
+    run_expect 'fg\r' '^greeter read$'
+    run_expect 'resumed\r' '^greeter got: resumed$'
+    pass
+
+    STEP="background job reports its exit"
+    run_expect 'greeter &\r' '^\[1\] [0-9]+$'
+    run_expect '\r' '^\[1\]\+ +Exit 3 +greeter$'
+    pass
+
+    STEP="background read stops with SIGTTIN, fg brings it back"
+    # A background job's output can land after the shell's prompt on the same
+    # line, so this one match is not anchored at the start.
+    run_expect 'greeter read &\r' 'greeter: reading$'
+    run_expect '\r' '^\[1\]\+ +Stopped +greeter read$'
+    run_expect 'fg %1\r' '^greeter read$'
+    run_expect 'from-bg\r' '^greeter got: from-bg$'
     pass
 
     STEP="stress ($STRESS commands)"

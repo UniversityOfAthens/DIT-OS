@@ -27,17 +27,20 @@ namespace ramfs
 fs::inode* inode_create_dir(fs::superblock* sb);
 fs::inode* inode_create_file(fs::superblock* sb);
 
-struct ramfs_entry {
+struct ramfs_entry
+{
     char name[256];
     fs::inode* ino;
     ramfs_entry* next;
 };
 
-struct ramfs_dir {
+struct ramfs_dir
+{
     ramfs_entry* entries;
 };
 
-struct ramfs_file {
+struct ramfs_file
+{
     char* data;
     uint32_t size;
     uint32_t cap;
@@ -45,13 +48,27 @@ struct ramfs_file {
 
 static uint32_t s_max_file_cap = 64 * 1024; /* simple cap for now */
 
+/* Runtime file creation is bounded: unlink does not free inodes or file data
+ * yet, so without a cap a process could exhaust the 256 KiB kernel heap by
+ * creating files in a loop. */
+constexpr uint32_t MAX_RAMFS_FILES = 64;
+
+/* File data shares the 256 KiB kernel heap with everything else. Keep the
+ * total ramfs allocation at half of it so a user cannot starve the kernel
+ * by writing large files (the per-file cap alone allows 64 * 64 KiB). */
+constexpr uint32_t MAX_RAMFS_DATA = 128 * 1024;
+
+static uint32_t s_file_count = 0;
+static uint32_t s_data_bytes = 0;
+
 static int kstrcmp(const char* a, const char* b)
 {
     if (a == b)
         return 0;
     if (!a || !b)
         return a ? 1 : -1;
-    while (*a && (*a == *b)) {
+    while (*a && (*a == *b))
+    {
         a++;
         b++;
     }
@@ -81,8 +98,10 @@ static int inode_lookup(fs::inode* dir, fs::dentry* target)
     if (!d)
         return -ENOENT;
 
-    for (ramfs_entry* e = d->entries; e; e = e->next) {
-        if (kstrcmp(e->name, target->d_name) == 0) {
+    for (ramfs_entry* e = d->entries; e; e = e->next)
+    {
+        if (kstrcmp(e->name, target->d_name) == 0)
+        {
             target->d_inode = e->ino;
             return 0;
         }
@@ -92,7 +111,6 @@ static int inode_lookup(fs::inode* dir, fs::dentry* target)
 
 static int inode_create(fs::inode* dir, fs::dentry* target, int mode)
 {
-    (void)mode; /* currently create() always makes a regular file */
     if (!dir || !target)
         return -EINVAL;
     if ((dir->i_mode & S_IFMT) != S_IFDIR)
@@ -103,20 +121,32 @@ static int inode_create(fs::inode* dir, fs::dentry* target, int mode)
         return -ENOENT;
 
     // Disallow duplicates.
-    for (ramfs_entry* e = d->entries; e; e = e->next) {
+    for (ramfs_entry* e = d->entries; e; e = e->next)
+    {
         if (kstrcmp(e->name, target->d_name) == 0)
             return -EEXIST;
     }
 
+    if (s_file_count >= MAX_RAMFS_FILES)
+        return -ENOSPC;
+
     fs::inode* ino = inode_create_file(dir->i_sb);
     if (!ino)
         return -ENOMEM;
+    /* create() makes a regular file; apply the caller's permission bits
+     * (there is no chmod, so this is the only way O_CREAT sets the mode). */
+    ino->i_mode = S_IFREG |
+                  (static_cast<uint32_t>(mode) & (S_IRWXU | S_IRWXG | S_IRWXO));
     ino->i_ops = &s_inode_ops;
     ino->i_file_ops = &s_file_ops;
 
     ramfs_entry* ne = (ramfs_entry*)mm::kmalloc(sizeof(ramfs_entry));
     if (!ne)
+    {
+        mm::kfree(ino->i_private);
+        mm::kfree(ino);
         return -ENOMEM;
+    }
     for (uint32_t i = 0; i < sizeof(ramfs_entry); i++)
         ((uint8_t*)ne)[i] = 0;
 
@@ -126,6 +156,7 @@ static int inode_create(fs::inode* dir, fs::dentry* target, int mode)
     ne->ino = ino;
     ne->next = d->entries;
     d->entries = ne;
+    s_file_count++;
 
     target->d_inode = ino;
     return 0;
@@ -143,7 +174,8 @@ static int inode_mkdir(fs::inode* dir, fs::dentry* target, int mode)
     if (!d)
         return -ENOENT;
 
-    for (ramfs_entry* e = d->entries; e; e = e->next) {
+    for (ramfs_entry* e = d->entries; e; e = e->next)
+    {
         if (kstrcmp(e->name, target->d_name) == 0)
             return -EEXIST;
     }
@@ -156,7 +188,11 @@ static int inode_mkdir(fs::inode* dir, fs::dentry* target, int mode)
 
     ramfs_entry* ne = (ramfs_entry*)mm::kmalloc(sizeof(ramfs_entry));
     if (!ne)
+    {
+        mm::kfree(ino->i_private);
+        mm::kfree(ino);
         return -ENOMEM;
+    }
     for (uint32_t i = 0; i < sizeof(ramfs_entry); i++)
         ((uint8_t*)ne)[i] = 0;
 
@@ -183,9 +219,11 @@ static int inode_unlink(fs::inode* dir, fs::dentry* target)
         return -ENOENT;
 
     ramfs_entry** pp = &d->entries;
-    while (*pp) {
+    while (*pp)
+    {
         ramfs_entry* e = *pp;
-        if (kstrcmp(e->name, target->d_name) == 0) {
+        if (kstrcmp(e->name, target->d_name) == 0)
+        {
             *pp = e->next;
             /* We intentionally do not free the inode/file data in this minimal
              * implementation. */
@@ -243,21 +281,31 @@ static int file_write(fs::file* f, const void* buf, uint32_t size)
     if (!rf)
         return -EINVAL;
 
+    /* A zero-length write must not extend the file. */
+    if (size == 0)
+        return 0;
+
     // Compare without adding first so a huge size cannot wrap end_pos.
     if (f->f_pos > s_max_file_cap || size > s_max_file_cap - f->f_pos)
         return -ENOSPC;
     uint32_t end_pos = (uint32_t)f->f_pos + size;
 
-    if (end_pos > rf->cap) {
+    if (end_pos > rf->cap)
+    {
         uint32_t new_cap = rf->cap ? rf->cap : 1024;
-        while (new_cap < end_pos) {
+        while (new_cap < end_pos)
+        {
             new_cap = new_cap * 2;
-            if (new_cap > s_max_file_cap) {
+            if (new_cap > s_max_file_cap)
+            {
                 new_cap = s_max_file_cap;
                 break;
             }
         }
         if (new_cap < end_pos)
+            return -ENOSPC;
+        uint32_t grow = new_cap - rf->cap;
+        if (grow > MAX_RAMFS_DATA || s_data_bytes > MAX_RAMFS_DATA - grow)
             return -ENOSPC;
 
         char* new_data = (char*)mm::kmalloc(new_cap);
@@ -269,7 +317,16 @@ static int file_write(fs::file* f, const void* buf, uint32_t size)
             kmemcpy(new_data, rf->data, rf->size);
         mm::kfree(rf->data);
         rf->data = new_data;
+        s_data_bytes += grow;
         rf->cap = new_cap;
+    }
+
+    /* A write past EOF must not expose stale bytes from an earlier, larger
+     * file (or another allocation) through the hole. */
+    if ((uint32_t)f->f_pos > rf->size)
+    {
+        for (uint32_t i = rf->size; i < (uint32_t)f->f_pos; i++)
+            rf->data[i] = 0;
     }
 
     kmemcpy(rf->data + f->f_pos, buf, size);
@@ -279,6 +336,25 @@ static int file_write(fs::file* f, const void* buf, uint32_t size)
 
     f->f_inode->i_size = rf->size;
     return (int)size;
+}
+
+static int file_truncate(fs::file* f)
+{
+    if (!f || !f->f_inode)
+        return -EBADF;
+    if ((f->f_inode->i_mode & S_IFMT) != S_IFREG)
+        return -EISDIR;
+
+    ramfs_file* rf = (ramfs_file*)f->f_inode->i_private;
+    if (!rf)
+        return -EINVAL;
+
+    /* Keep the allocation for reuse; the write path zeroes any hole it
+     * creates, so the old bytes can never be read back. */
+    rf->size = 0;
+    f->f_inode->i_size = 0;
+    f->f_pos = 0;
+    return 0;
 }
 
 static int file_release(fs::inode* ino, fs::file* f)
@@ -305,7 +381,8 @@ static int file_readdir(fs::file* f, fs::dirent* out)
 
     ramfs_entry* e = d->entries;
     uint32_t skip = (uint32_t)f->f_pos;
-    while (e && skip > 0) {
+    while (e && skip > 0)
+    {
         e = e->next;
         skip--;
     }
@@ -334,15 +411,23 @@ static uint32_t kstrlen(const char* s)
     return n;
 }
 
-static void seed_text_file(fs::inode* root, const char* name, const char* text)
+static void seed_file(fs::inode* root, const char* name, const uint8_t* data,
+                      uint32_t size)
 {
-    if (!root || !name || !text)
+    if (!root || !name || (!data && size))
+        return;
+    if (size > s_max_file_cap)
+        return;
+    if (size > MAX_RAMFS_DATA || s_data_bytes > MAX_RAMFS_DATA - size)
         return;
     fs::dentry t;
     for (uint32_t i = 0; i < sizeof(t); i++)
         ((uint8_t*)&t)[i] = 0;
     uint32_t j = 0;
-    while (name[j] && j < sizeof(t.d_name) - 1) {
+    /* Bound first: a caller-supplied name may not be NUL-terminated within
+     * the dentry name length (M37). */
+    while (j < sizeof(t.d_name) - 1 && name[j])
+    {
         t.d_name[j] = name[j];
         j++;
     }
@@ -355,15 +440,42 @@ static void seed_text_file(fs::inode* root, const char* name, const char* text)
     ramfs_file* rf = (ramfs_file*)ino->i_private;
     if (!rf)
         return;
-    uint32_t len = kstrlen(text);
-    rf->data = (char*)mm::kmalloc(len ? len : 1);
-    if (!rf->data)
+    uint8_t* buffer = (uint8_t*)mm::kmalloc(size ? size : 1);
+    if (!buffer)
         return;
-    if (len)
-        kmemcpy(rf->data, text, len);
-    rf->size = len;
-    rf->cap = len;
-    ino->i_size = len;
+    if (size)
+        kmemcpy(buffer, data, size);
+    rf->data = (char*)buffer;
+    rf->size = size;
+    rf->cap = size;
+    s_data_bytes += size;
+    ino->i_size = size;
+}
+
+static void seed_text_file(fs::inode* root, const char* name, const char* text)
+{
+    seed_file(root, name, reinterpret_cast<const uint8_t*>(text),
+              kstrlen(text));
+}
+
+/* Create directory @name in @parent; returns its inode or nullptr. */
+static fs::inode* seed_dir(fs::inode* parent, const char* name)
+{
+    if (!parent || !name)
+        return nullptr;
+    fs::dentry t;
+    for (uint32_t i = 0; i < sizeof(t); i++)
+        ((uint8_t*)&t)[i] = 0;
+    uint32_t j = 0;
+    while (j < sizeof(t.d_name) - 1 && name[j])
+    {
+        t.d_name[j] = name[j];
+        j++;
+    }
+    t.d_name[j] = '\0';
+    if (inode_mkdir(parent, &t, 0755) != 0)
+        return nullptr;
+    return t.d_inode;
 }
 
 static void seed_demo_files()
@@ -372,7 +484,11 @@ static void seed_demo_files()
         return;
     seed_text_file(s_root_inode, "hello.txt", "Hello from DIT-OS ramfs.\n");
     seed_text_file(s_root_inode, "README.txt",
-                   "Try: ls\n      cat hello.txt\n");
+                   "Try: ls\n      cat hello.txt\n      cd home\n");
+    /* A subdirectory, so cd/chdir and relative paths have somewhere to go. */
+    fs::inode* home = seed_dir(s_root_inode, "home");
+    if (home)
+        seed_text_file(home, "notes.txt", "Notes live in /home.\n");
 }
 
 static int ramfs_get_sb(fs::fs_type* type, const char* dev, void* data,
@@ -443,12 +559,21 @@ void init()
     s_file_ops.open = file_open;
     s_file_ops.read = file_read;
     s_file_ops.write = file_write;
+    s_file_ops.truncate = file_truncate;
     s_file_ops.release = file_release;
     s_file_ops.readdir = file_readdir;
 
     fs::register_filesystem(&s_ramfs_type);
     fs::vfs_mount("ramfs", "/", "ramfs", nullptr);
     seed_demo_files();
+}
+
+void seed_file(const char* name, const void* data, uint32_t size)
+{
+    if (!s_root_inode || !name || !data)
+        return;
+    ::ramfs::seed_file(s_root_inode, name, static_cast<const uint8_t*>(data),
+                       size);
 }
 
 } // namespace ramfs

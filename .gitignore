@@ -5,5 +5,10 @@ bootloader/build/
 *.o
 *.bin
 
-# Build directory
+# Build directories
 build/
+kernel/build/
+userland/build/
+
+# Agent handoff notes (AGENTS.md section 5); never committed
+handoff.md
