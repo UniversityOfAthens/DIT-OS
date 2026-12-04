@@ -178,11 +178,15 @@ int release_write_end(inode* ino, file* f)
 }
 
 FileOps s_read_ops = {
-    nullptr, pipe_read, pipe_no_write, release_read_end, nullptr,
+    nullptr,          pipe_read, pipe_no_write,
+    nullptr, // truncate: pipes have no file position
+    release_read_end, nullptr,
 };
 
 FileOps s_write_ops = {
-    nullptr, pipe_no_read, pipe_write, release_write_end, nullptr,
+    nullptr,           pipe_no_read, pipe_write,
+    nullptr, // truncate: pipes have no file position
+    release_write_end, nullptr,
 };
 
 file* new_end(Pipe* p, FileOps* ops, uint32_t flags)

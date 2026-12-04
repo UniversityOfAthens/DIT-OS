@@ -5,6 +5,7 @@
 // while it is in the foreground. A SIGCHLD handler records every state
 // change, and also reaps orphans the kernel reparents to PID 1 (M41).
 
+#include "fcntl.h"
 #include "readline.h"
 #include "signal.h"
 #include "stdio.h"
@@ -245,6 +246,9 @@ struct pipeline
     int nstages;
     int background;
     char* argv[MAX_STAGES][MAX_ARGS + 1];
+    char* in_path[MAX_STAGES];
+    char* out_path[MAX_STAGES];
+    int out_append[MAX_STAGES];
     char store[TOKEN_STORE];
 };
 
@@ -253,15 +257,60 @@ static int is_space(char c)
     return c == ' ' || c == '\t';
 }
 
-/* Split @line into a pipeline. Double quotes group words (and are
- * removed). Returns 0, or -1 on a syntax error or a line that does not fit
- * the limits. An empty line is 0 stages. */
+/* Read one word from *pp into @store. A double-quoted word keeps its
+ * spaces and loses the quotes; an unquoted word ends at whitespace or an
+ * unquoted shell metacharacter. Returns the token or NULL on overflow or
+ * an unterminated quote. */
+static char* read_word(const char** pp, char* store, int* used)
+{
+    const char* p = *pp;
+    char* tok = store + *used;
+    if (*p == '"')
+    {
+        p++;
+        while (*p && *p != '"')
+        {
+            if (*used >= TOKEN_STORE - 1)
+                return 0;
+            store[(*used)++] = *p++;
+        }
+        if (*p != '"')
+            return 0;
+        p++;
+    }
+    else
+    {
+        while (*p && !is_space(*p) && *p != '|' && *p != '&' && *p != '<' &&
+               *p != '>' && *p != '"')
+        {
+            if (*used >= TOKEN_STORE - 1)
+                return 0;
+            store[(*used)++] = *p++;
+        }
+    }
+    if (*used >= TOKEN_STORE)
+        return 0;
+    store[(*used)++] = '\0';
+    *pp = p;
+    return tok;
+}
+
+/* Split @line into a pipeline with optional <, > and >> redirections.
+ * Double quotes group words (and are removed). Returns 0, or -1 on a
+ * syntax error or a line that does not fit the limits. An empty line is 0
+ * stages. */
 static int parse_line(const char* line, struct pipeline* pl)
 {
     int used = 0;
     int argc = 0;
     pl->nstages = 0;
     pl->background = 0;
+    for (int s = 0; s < MAX_STAGES; s++)
+    {
+        pl->in_path[s] = 0;
+        pl->out_path[s] = 0;
+        pl->out_append[s] = 0;
+    }
     const char* p = line;
     for (;;)
     {
@@ -271,7 +320,13 @@ static int parse_line(const char* line, struct pipeline* pl)
         if (c == '\0' || c == '|' || c == '&')
         {
             if (argc == 0)
+            {
+                /* A stage with a redirection but no command is not a
+                 * command line. */
+                if (pl->in_path[pl->nstages] || pl->out_path[pl->nstages])
+                    return -1;
                 return (c == '\0' && pl->nstages == 0) ? 0 : -1;
+            }
             pl->argv[pl->nstages][argc] = 0;
             pl->nstages++;
             argc = 0;
@@ -291,34 +346,43 @@ static int parse_line(const char* line, struct pipeline* pl)
                 return -1;
             continue;
         }
+        if (c == '<' || c == '>')
+        {
+            int append = 0;
+            if (c == '<')
+            {
+                p++;
+            }
+            else
+            {
+                p++;
+                if (*p == '>')
+                {
+                    append = 1;
+                    p++;
+                }
+            }
+            while (is_space(*p))
+                p++;
+            if (!*p || *p == '|' || *p == '&' || *p == '<' || *p == '>')
+                return -1;
+            char* path = read_word(&p, pl->store, &used);
+            if (!path || !*path)
+                return -1;
+            if (c == '<')
+                pl->in_path[pl->nstages] = path;
+            else
+            {
+                pl->out_path[pl->nstages] = path;
+                pl->out_append[pl->nstages] = append;
+            }
+            continue;
+        }
         if (argc == MAX_ARGS)
             return -1;
-        char* tok = pl->store + used;
-        if (c == '"')
-        {
-            p++;
-            while (*p && *p != '"')
-            {
-                if (used >= TOKEN_STORE - 1)
-                    return -1;
-                pl->store[used++] = *p++;
-            }
-            if (*p != '"')
-                return -1; /* unterminated quote */
-            p++;
-        }
-        else
-        {
-            while (*p && !is_space(*p) && *p != '|' && *p != '&' && *p != '"')
-            {
-                if (used >= TOKEN_STORE - 1)
-                    return -1;
-                pl->store[used++] = *p++;
-            }
-        }
-        if (used >= TOKEN_STORE)
+        char* tok = read_word(&p, pl->store, &used);
+        if (!tok)
             return -1;
-        pl->store[used++] = '\0';
         pl->argv[pl->nstages][argc++] = tok;
     }
 }
@@ -563,7 +627,7 @@ static void cmd_ls(const char* path)
     int fd = open(name, 0);
     if (fd < 0)
     {
-        write_str("ls: cannot open directory\r\n");
+        write_err("ls: cannot open directory\r\n");
         return;
     }
     char buf[512];
@@ -618,7 +682,7 @@ static void cmd_cat(const char* path)
     int fd = open(path, 0);
     if (fd < 0)
     {
-        write_str("cat: cannot open file\r\n");
+        write_err("cat: cannot open file\r\n");
         return;
     }
     copy_fd(fd, "cat");
@@ -721,6 +785,14 @@ static int run_child_builtin(char* const* argv, int in_child)
     return 1;
 }
 
+/* Builtins that change the shell itself and therefore cannot run in a
+ * child. */
+static int runs_in_shell(const char* cmd)
+{
+    return str_eq(cmd, "exit") || str_eq(cmd, "export") || str_eq(cmd, "cd") ||
+           str_eq(cmd, "jobs") || str_eq(cmd, "fg") || str_eq(cmd, "bg");
+}
+
 /* Builtins that change the shell itself. Returns 1 if @argv was one.
  * @raw is the whole line (export parses it itself). */
 static int run_builtin(char* const* argv, const char* raw)
@@ -764,28 +836,61 @@ static void set_disposition(int sig, sighandler_t handler, unsigned flags)
 }
 
 /* In the child of a pipeline stage: join the job's group, wire stdin and
- * stdout, then run the builtin or program. Never returns. */
-static void exec_stage(char* const* argv, int pgid, int in_fd, int out_fd,
-                       int unused_fd)
+ * stdout (pipeline ends or redirections), then run the builtin or program.
+ * Never returns. */
+static void exec_stage(struct pipeline* pl, int stage, int pgid, int in_fd,
+                       int out_fd, int unused_fd)
 {
+    char* const* argv = pl->argv[stage];
     (void)setpgid(0, pgid);
     for (int i = 0; s_job_signals[i]; i++)
         set_disposition(s_job_signals[i], SIG_DFL, 0);
     set_disposition(SIGCHLD, SIG_DFL, 0);
     (void)sigprocmask(SIG_SETMASK, &g_base_mask, 0);
 
-    if (in_fd >= 0)
+    int use_in = in_fd;
+    int use_out = out_fd;
+    if (pl->in_path[stage])
     {
-        (void)dup2(in_fd, 0);
+        use_in = open(pl->in_path[stage], O_RDONLY);
+        if (use_in < 0)
+        {
+            write_err("sh: ");
+            write_err(pl->in_path[stage]);
+            write_err(": cannot open\r\n");
+            exit(1);
+        }
+    }
+    if (pl->out_path[stage])
+    {
+        int flags = O_WRONLY | O_CREAT |
+                    (pl->out_append[stage] ? O_APPEND : O_TRUNC);
+        use_out = open(pl->out_path[stage], flags);
+        if (use_out < 0)
+        {
+            write_err("sh: ");
+            write_err(pl->out_path[stage]);
+            write_err(": cannot open\r\n");
+            exit(1);
+        }
+    }
+
+    if (in_fd >= 0 && in_fd != use_in)
         (void)close(in_fd);
-    }
-    if (out_fd >= 0)
-    {
-        (void)dup2(out_fd, 1);
+    if (out_fd >= 0 && out_fd != use_out)
         (void)close(out_fd);
-    }
-    if (unused_fd >= 0)
+    if (unused_fd >= 0 && unused_fd != use_in && unused_fd != use_out)
         (void)close(unused_fd);
+    if (use_in >= 0 && use_in != 0)
+    {
+        (void)dup2(use_in, 0);
+        (void)close(use_in);
+    }
+    if (use_out >= 0 && use_out != 1)
+    {
+        (void)dup2(use_out, 1);
+        (void)close(use_out);
+    }
 
     if (run_child_builtin(argv, 1))
         exit(0);
@@ -847,7 +952,7 @@ static void launch(struct pipeline* pl, const char* raw)
         }
         int pid = fork();
         if (pid == 0)
-            exec_stage(pl->argv[k], job->pgid, in_fd, p[1], p[0]);
+            exec_stage(pl, k, job->pgid, in_fd, p[1], p[0]);
         if (in_fd >= 0)
             (void)close(in_fd);
         if (p[1] >= 0)
@@ -932,13 +1037,24 @@ void userland_shell_main(void)
         }
         if (pl.nstages == 0)
             continue;
-        if (pl.nstages == 1 && !pl.background)
+        int has_redir = pl.in_path[0] || pl.out_path[0];
+        if (pl.nstages == 1 && !pl.background && !has_redir)
         {
             block_sigchld(&old);
             int handled = run_builtin(pl.argv[0], buf);
             restore_mask(&old);
             if (handled)
                 continue;
+        }
+        /* cd/export/exit/jobs/fg/bg must affect this process; applying a
+         * redirection to them would need to save and restore fds. Refuse
+         * rather than silently running them in a child. */
+        if (has_redir && runs_in_shell(pl.argv[0][0]))
+        {
+            write_err("sh: ");
+            write_err(pl.argv[0][0]);
+            write_err(": redirection is not supported for this builtin\r\n");
+            continue;
         }
         launch(&pl, buf);
     }

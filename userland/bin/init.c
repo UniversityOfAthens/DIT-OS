@@ -1427,11 +1427,121 @@ static void test_open_flags(void)
 
     r = open("/hello.txt", O_ACCMODE);
     check_value(r == -EINVAL, r, "open rejects an invalid access mode");
-    r = open("/hello.txt", O_CREAT);
+    r = open("/hello.txt", O_NONBLOCK);
     check_value(r == -EINVAL, r, "open rejects an unimplemented flag");
 
     if (failures == before)
         printf("[selftest] open flags: access modes enforced\n");
+}
+
+/* O_CREAT/O_EXCL/O_TRUNC/O_APPEND are what the shell's redirections use;
+ * exercise the create, truncate and append cycle on one file. */
+static void test_open_create(void)
+{
+    int before = failures;
+    int fd = open("/create-test", O_WRONLY | O_CREAT | O_TRUNC);
+    check_value(fd >= 0, fd, "open O_CREAT creates a file");
+    if (fd >= 0)
+    {
+        int r = write(fd, "abc", 3);
+        check_value(r == 3, r, "write to a created file");
+        close(fd);
+    }
+
+    fd = open("/create-test", O_RDONLY);
+    check_value(fd >= 0, fd, "reopen the created file");
+    if (fd >= 0)
+    {
+        char buf[8] = { 0 };
+        int r = read(fd, buf, sizeof(buf));
+        check_value(r == 3, r, "read back the created file");
+        check(r == 3 && buf[0] == 'a' && buf[1] == 'b' && buf[2] == 'c',
+              "created file has the written bytes");
+        close(fd);
+    }
+
+    /* O_TRUNC empties an existing file. */
+    fd = open("/create-test", O_WRONLY | O_TRUNC);
+    check_value(fd >= 0, fd, "open O_TRUNC on an existing file");
+    if (fd >= 0)
+        close(fd);
+    fd = open("/create-test", O_RDONLY);
+    if (fd >= 0)
+    {
+        char byte = 0;
+        int r = read(fd, &byte, 1);
+        check_value(r == 0, r, "O_TRUNC leaves an empty file");
+        close(fd);
+    }
+
+    /* O_APPEND writes at EOF even though open() starts at offset 0. */
+    fd = open("/create-test", O_WRONLY | O_APPEND);
+    check_value(fd >= 0, fd, "open O_APPEND");
+    if (fd >= 0)
+    {
+        int r = write(fd, "de", 2);
+        check_value(r == 2, r, "write through O_APPEND");
+        close(fd);
+    }
+    fd = open("/create-test", O_RDONLY);
+    if (fd >= 0)
+    {
+        char buf[8] = { 0 };
+        int r = read(fd, buf, sizeof(buf));
+        check_value(r == 2, r, "read back the appended file");
+        check(r == 2 && buf[0] == 'd' && buf[1] == 'e',
+              "O_APPEND wrote at the end");
+        close(fd);
+    }
+
+    /* O_CREAT without O_TRUNC keeps the existing contents. */
+    fd = open("/create-test", O_WRONLY | O_CREAT);
+    check_value(fd >= 0, fd, "open O_CREAT on an existing file");
+    if (fd >= 0)
+    {
+        int r = write(fd, "X", 1);
+        check_value(r == 1, r, "write through O_CREAT without O_TRUNC");
+        close(fd);
+    }
+    fd = open("/create-test", O_RDONLY);
+    if (fd >= 0)
+    {
+        char buf[8] = { 0 };
+        int r = read(fd, buf, sizeof(buf));
+        check(r == 2 && buf[0] == 'X' && buf[1] == 'e',
+              "O_CREAT without O_TRUNC kept the file contents");
+        close(fd);
+    }
+
+    int r = open("/create-test", O_WRONLY | O_CREAT | O_EXCL);
+    check_value(r == -EEXIST, r,
+                "O_CREAT|O_EXCL on an existing file is -EEXIST");
+    r = open("/create-test", O_RDONLY | O_TRUNC);
+    check_value(r == -EINVAL, r, "O_TRUNC requires write access");
+    r = open("/create-test", O_RDONLY | O_APPEND);
+    check_value(r == -EINVAL, r, "O_APPEND requires write access");
+    r = open("/create-test", O_WRONLY | O_EXCL);
+    check_value(r == -EINVAL, r, "O_EXCL requires O_CREAT");
+    r = open("/no-such-dir/create-test", O_WRONLY | O_CREAT);
+    check_value(r == -ENOENT, r, "O_CREAT with a missing parent is -ENOENT");
+    r = open("/", O_WRONLY | O_TRUNC);
+    check_value(r == -EISDIR, r, "O_TRUNC on a directory is -EISDIR");
+    r = open("/", O_WRONLY);
+    check_value(r == -EISDIR, r, "a directory cannot be opened writable");
+
+    /* O_CREAT goes through the same path normalisation as every other
+     * syscall: ".." is folded and clamped at the root before vfs_create. */
+    r = open("/../../open-escape", O_WRONLY | O_CREAT | O_TRUNC);
+    check_value(r >= 0, r, "O_CREAT normalises .. against the root");
+    if (r >= 0)
+        close(r);
+    fd = open("/open-escape", O_RDONLY);
+    check_value(fd >= 0, fd, "the file created with .. landed in /");
+    if (fd >= 0)
+        close(fd);
+
+    if (failures == before)
+        printf("[selftest] open create/truncate/append: ok\n");
 }
 
 /* close() must release the file, not just the slot (the slot was cleared
@@ -2032,6 +2142,14 @@ static void test_sec_paths(void)
     check_value(r == -ERANGE, r, "security: getcwd short buffer is -ERANGE");
     r = chdir((const char*)0x00100000);
     check_value(r == -EFAULT, r, "security: chdir path in kernel memory");
+    r = open((const char*)0x00100000, O_RDONLY);
+    check_value(r == -EFAULT, r, "security: open path in kernel memory");
+    r = open((const char*)0x00100000, O_WRONLY | O_CREAT);
+    check_value(r == -EFAULT, r, "security: O_CREAT path in kernel memory");
+    r = open((const char*)0xFFFFFFF0u, O_RDONLY);
+    check_value(r == -EFAULT, r, "security: open wrapping path pointer");
+    r = open((const char*)0xFFFFFFF0u, O_WRONLY | O_CREAT);
+    check_value(r == -EFAULT, r, "security: O_CREAT wrapping path pointer");
 
     static char long_path[300];
     for (int i = 0; i < (int)sizeof(long_path) - 1; i++)
@@ -2039,6 +2157,8 @@ static void test_sec_paths(void)
     long_path[sizeof(long_path) - 1] = '\0';
     r = chdir(long_path);
     check_value(r == -ENAMETOOLONG, r, "security: an over-long path");
+    r = open(long_path, O_WRONLY | O_CREAT);
+    check_value(r == -ENAMETOOLONG, r, "security: an over-long O_CREAT path");
 
     /* ".." never climbs above the root. */
     r = chdir("/../../..");
@@ -2092,6 +2212,7 @@ int main(int argc, char** argv)
     test_pipe_epipe();
     test_dup();
     test_open_flags();
+    test_open_create();
     test_fd_leaks();
     test_cwd();
     test_tty_job_control();

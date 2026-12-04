@@ -1,9 +1,10 @@
 #ifndef USERLAND_LIBC_FCNTL_H
 #define USERLAND_LIBC_FCNTL_H
 
-/* Open flags, identical to kernel/include/fs/fcntl.hpp. Only the access
- * mode is implemented by open(); O_CREAT, O_TRUNC and the rest currently
- * make open() return -EINVAL rather than silently doing nothing. */
+/* Open flags, identical to kernel/include/fs/fcntl.hpp. The access mode,
+ * O_CREAT, O_EXCL, O_TRUNC and O_APPEND are implemented; the rest make
+ * open() return -EINVAL rather than silently doing nothing. open() has no
+ * mode argument, so O_CREAT uses 0644. */
 
 #define O_RDONLY 0x0000
 #define O_WRONLY 0x0001

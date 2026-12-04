@@ -7,6 +7,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+**Version bump:** minor — shell redirection (`<`, `>`, `>>`) and the
+`open()` flags behind it, plus ramfs create/truncate/append support.
+
+### Added
+
+- `open()` accepts `O_CREAT`, `O_EXCL`, `O_TRUNC` and `O_APPEND` (created
+  files are 0644; there is no mode argument). `O_EXCL` requires
+  `O_CREAT`, `O_TRUNC`/`O_APPEND` require write access, a directory cannot
+  be opened writable (`-EISDIR`), and any other flag is still `-EINVAL`.
+  The VFS gained `vfs_create` and `vfs_truncate`, `FileOps` gained a
+  `truncate` hook, and ramfs implements file creation, truncation and
+  zeroing of a hole written past EOF. `O_APPEND` moves the file position
+  to EOF before every write.
+- The shell parses `<`, `>` and `>>` per pipeline stage and opens the
+  files in the child: `>` creates or truncates, `>>` creates or appends,
+  and a missing input file fails the stage with
+  `sh: <path>: cannot open`. Parent-only builtins (`cd`, `export`, `exit`,
+  `jobs`, `fg`, `bg`) refuse redirection instead of silently running in a
+  child.
+- Self-tests for create/exclusive/truncate/append and a `qemu-test.sh`
+  step covering write, read, append, copy, a missing input file and the
+  builtin refusal.
+
+### Changed
+
+- `KERNEL_SECTORS` is 320 (was 248): the kernel image grew to ~254-258
+  sectors depending on the toolchain (the Nix GCC build is larger than the
+  host one), so stage2's reservation and the disk-layout docs/skills were
+  updated. This also fixes the Nix CI job, which failed to build the 0.1.2
+  image at 248 sectors.
+
+### Fixed
+
+- `vfs_lseek` uses `fs::VFS_SEEK_SET`/`VFS_SEEK_CUR`/`VFS_SEEK_END` instead
+  of locals named after the libc `SEEK_*` macros, and `sys_execve` uses the
+  same constants. Removing the cppcheck `syntaxError` suppression means
+  `kernel/fs/vfs.cpp` (including the new create/truncate code) is analysed
+  again (L21).
+- ramfs bounds runtime file creation at 64 files and total file data at
+  128 KiB (`MAX_RAMFS_FILES`, `MAX_RAMFS_DATA`). Without the data cap,
+  `O_CREAT` let a process allocate 64 × 64 KiB out of the 256 KiB kernel
+  heap. A failed inode-private allocation now fails the create instead of
+  leaving a half-initialised inode. (Unlink still keeps the inode and file
+  data; the caps bound that leak until it is fixed.)
+
 ## [0.1.2-alpha] - 2026-12-04
 
 **Version bump:** patch — the bootloader geometry probe and dead-code

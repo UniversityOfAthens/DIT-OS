@@ -92,8 +92,10 @@ are resolved against the task's working directory by `path_from_user`.
   absolute value.
 - Application code never writes `int $0x80` itself.
 - `open()` flags are `O_*` from `libc/include/fcntl.h`. The kernel accepts
-  only `O_RDONLY`/`O_WRONLY`/`O_RDWR`; any other bit is `-EINVAL`, so an
-  unimplemented flag cannot silently do nothing.
+  the access mode plus `O_CREAT`, `O_EXCL`, `O_TRUNC` and `O_APPEND`; any
+  other bit is `-EINVAL`, so an unimplemented flag cannot silently do
+  nothing. `O_EXCL` needs `O_CREAT`; `O_TRUNC`/`O_APPEND` need write access;
+  `O_CREAT` uses mode 0644 and a directory cannot be opened writable.
 
 ## ABI structures
 

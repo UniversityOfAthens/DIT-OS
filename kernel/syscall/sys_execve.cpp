@@ -155,7 +155,7 @@ SyscallResult sys_execve_impl(const SyscallArgs* args)
     if (!file)
         return -ENOENT;
 
-    int64_t size = fs::vfs_lseek(file, 0, 2 /* SEEK_END */);
+    int64_t size = fs::vfs_lseek(file, 0, fs::VFS_SEEK_END);
     if (size < static_cast<int64_t>(sizeof(Elf32Header)))
     {
         fs::vfs_close(file);
@@ -173,7 +173,7 @@ SyscallResult sys_execve_impl(const SyscallArgs* args)
         fs::vfs_close(file);
         return -ENOMEM;
     }
-    fs::vfs_lseek(file, 0, 0 /* SEEK_SET */);
+    fs::vfs_lseek(file, 0, fs::VFS_SEEK_SET);
     uint32_t got = 0;
     while (got < static_cast<uint32_t>(size))
     {

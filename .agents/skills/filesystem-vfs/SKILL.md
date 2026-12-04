@@ -20,10 +20,14 @@ directly.
 
 ## What exists
 
-- **Implemented:** `kernel/fs/vfs.cpp` (open, close, read, write, lseek,
-  path lookup, stat, readdir, mount, `namei`) and `ramfs`
+- **Implemented:** `kernel/fs/vfs.cpp` (open, create, close, read, write,
+  truncate, lseek, path lookup, stat, readdir, mount, `namei`) and `ramfs`
   (`ramfs.cpp`, `inode.cpp`): in-memory files and directories, files seeded
-  at boot (`ramfs::seed_file`, e.g. `greeter`, `hello.txt`).
+  at boot (`ramfs::seed_file`, e.g. `greeter`, `hello.txt`). `open()`
+  implements `O_CREAT`, `O_EXCL`, `O_TRUNC` and `O_APPEND`; the shell's
+  `<`, `>` and `>>` use them. Runtime files are capped at 64 and total file
+  data at 128 KiB (`MAX_RAMFS_FILES`, `MAX_RAMFS_DATA`) because the kernel
+  heap is only 256 KiB and unlink does not free file data yet.
 - **Declared only:** headers such as `buffer.hpp`, `poll.hpp`, `select.hpp`
   have no implementation. There is no buffer cache, dcache, block layer or
   on-disk filesystem yet. Do not call what is not implemented; grep first.
@@ -37,8 +41,8 @@ Operation tables (`ops.hpp`), filled with static function pointers by the
 driver:
 
 ```cpp
-struct InodeOps  { lookup, create, mkdir, unlink };      // (inode* dir, dentry*, ...)
-struct FileOps   { open, read, write, release, readdir }; // read/write take uint32_t size
+struct InodeOps  { lookup, create, mkdir, unlink };       // (inode* dir, dentry*, ...)
+struct FileOps   { open, read, write, truncate, release, readdir };
 struct SuperblockOps { alloc_inode?, destroy_inode, sync };
 ```
 
@@ -61,9 +65,14 @@ struct SuperblockOps { alloc_inode?, destroy_inode, sync };
 - Reads at or past EOF return 0.
 - `open` stores the access mode in `f_flags`; `vfs_read` allows only
   `O_RDONLY`/`O_RDWR` and `vfs_write` only `O_WRONLY`/`O_RDWR`, else
-  `-EBADF`. Files created outside `vfs_open` must set it explicitly: the
-  console is `O_RDWR`, a pipe's read end `O_RDONLY`, its write end
-  `O_WRONLY`.
+  `-EBADF`. `O_APPEND` moves `f_pos` to `i_size` before every write and
+  `vfs_truncate` also requires write access. Files created outside
+  `vfs_open` must set `f_flags` explicitly: the console is `O_RDWR`, a
+  pipe's read end `O_RDONLY`, its write end `O_WRONLY`.
+- A write past EOF must zero the hole (`file_write` does) so stale bytes
+  from a truncated or reused buffer are never readable.
+- `vfs_create` needs the final component to be a plain name: reject `.`
+  and `..`, and bound the path to the 256-byte kernel path buffer.
 - Copy names with an explicit bound and always NUL-terminate
   (`d_name` capacity − 1).
 - Zero every `dirent`/`stat` before filling it — it goes to user space.

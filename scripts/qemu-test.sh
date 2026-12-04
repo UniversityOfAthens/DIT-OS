@@ -146,6 +146,28 @@ main() {
     run_expect 'cat no-such-file\r' '^cat: cannot open file$'
     pass
 
+    STEP="redirection (<, >, >>)"
+    # The shell opens redirections in the child; O_CREAT/O_TRUNC/O_APPEND
+    # are the kernel half of the feature.
+    run_expect 'echo redirected > /redir.txt\r' 'user@dit'
+    run_expect 'cat /redir.txt\r' '^redirected$'
+    run_expect 'cat < /redir.txt\r' '^redirected$'
+    run_expect 'echo appended >> /redir.txt\r' 'user@dit'
+    local offset
+    offset="$(log_size)"
+    send 'cat /redir.txt\r'
+    expect_after "$offset" '^redirected$'
+    expect_after "$offset" '^appended$'
+    run_expect 'cat /redir.txt > /copy.txt\r' 'user@dit'
+    offset="$(log_size)"
+    send 'cat /copy.txt\r'
+    expect_after "$offset" '^redirected$'
+    expect_after "$offset" '^appended$'
+    run_expect 'cat < /no-such-file\r' '^sh: /no-such-file: cannot open$'
+    run_expect 'cd / > /redir.txt\r' \
+        '^sh: cd: redirection is not supported for this builtin$'
+    pass
+
     STEP="read and getdents errors are reported"
     # getdents() on a regular file (-ENOTDIR) and read() on a directory
     # (-EISDIR) return errors; treating them as EOF would silently print

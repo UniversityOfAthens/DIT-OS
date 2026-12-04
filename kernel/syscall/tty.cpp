@@ -306,6 +306,7 @@ int console_write(fs::file* f, const void* buf, uint32_t count)
 fs::FileOps s_console_ops = {
     nullptr, // open
     console_read, console_write,
+    nullptr, // truncate: the console is not a regular file
     nullptr, // release: nothing beyond the file itself
     nullptr, // readdir
 };

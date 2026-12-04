@@ -19,12 +19,20 @@ struct dirent;
 
 /** Open by path; returns file* or nullptr on error (errno set) */
 file* vfs_open(const char* path, int flags);
+/** Create a regular file at @path; return 0 or negative errno */
+int vfs_create(const char* path, int mode);
 /** Close and release file */
 void vfs_close(file* f);
 /** Read from file; return bytes read or negative errno */
 int vfs_read(file* f, void* buf, uint32_t size);
 /** Write to file; return bytes written or negative errno */
 int vfs_write(file* f, const void* buf, uint32_t size);
+/** Truncate an open file to zero length; return 0 or negative errno */
+int vfs_truncate(file* f);
+/** vfs_lseek() whence values; deliberately not the libc SEEK_* macros. */
+constexpr int VFS_SEEK_SET = 0;
+constexpr int VFS_SEEK_CUR = 1;
+constexpr int VFS_SEEK_END = 2;
 /** Seek; return new position or negative errno */
 int64_t vfs_lseek(file* f, int64_t offset, int whence);
 

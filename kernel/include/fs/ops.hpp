@@ -48,6 +48,9 @@ struct FileOps
     /** Write to file at f->f_pos; must update f_pos. */
     int (*write)(file* f, const void* buf, uint32_t size);
 
+    /** Truncate to zero length (O_TRUNC); optional. */
+    int (*truncate)(file* f);
+
     /** Optional release hook. */
     int (*release)(inode* ino, file* f);
 

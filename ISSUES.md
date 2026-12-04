@@ -48,7 +48,7 @@ None open.
 
 | Field | Value |
 |-------|-------|
-| **Files** | `kernel/fs/vfs.cpp:25-30`, `kernel/fs/ramfs/ramfs.cpp:47-55` |
+| **Files** | `kernel/fs/vfs.cpp:27-37`, `kernel/fs/ramfs/ramfs.cpp:64-72` |
 | **Issue** | The `kstrcmp` function is copy-pasted in two places. Code duplication. |
 | **Fix** | Move to a shared header (`kernel/include/string.hpp`) or implement `strcmp` via the libk. |
 
@@ -207,14 +207,13 @@ None open.
 | **Issue** | Both functions halt forever but lack `KERNEL_NORETURN`, so the compiler and cppcheck treat code after them as reachable (cppcheck `nullPointerRedundantCheck` in `kernel/sched/sched.cpp`, baselined in `config/cppcheck-suppressions.txt`). |
 | **Fix** | Include `core/compiler.hpp` and declare both `KERNEL_NORETURN`; drop the suppression. |
 
-### L21. `vfs_lseek` names locals `SEEK_SET`/`SEEK_CUR`/`SEEK_END`
+### L22. ramfs `unlink` leaks the inode and its file data
 
 | Field | Value |
 |-------|-------|
-| **File** | `kernel/fs/vfs.cpp:264` |
-| **Issue** | These are libc macro names. Any header that defines them turns the declarations into `const int 0 = 0;`. cppcheck's std config does, so it reports `syntaxError` and **skips the whole file**; the suppression in `config/cppcheck-suppressions.txt` means `vfs.cpp` is currently not analysed. |
-| **Fix** | Rename the locals (e.g. `WHENCE_SET`), or move named constants to `fs/vfs.hpp` and use them in `sys_execve.cpp` too; drop the suppression. |
-
+| **File** | `kernel/fs/ramfs/ramfs.cpp` (`inode_unlink`) |
+| **Issue** | `unlink` removes the directory entry but never frees the inode or its `ramfs_file` data, and `s_file_count`/`s_data_bytes` never shrink. There is no unlink syscall yet, so it is not user-reachable; `MAX_RAMFS_FILES` (64) and `MAX_RAMFS_DATA` (128 KiB) bound the leak until it is fixed. |
+| **Fix** | Free the inode and data when `i_nlink` drops to zero and no file/dentry references remain; return the bytes to `s_data_bytes` and decrement `s_file_count`. |
 
 ---
 
@@ -270,7 +269,7 @@ The TODO list documents extensive planned work including SMP, APIC, proper VFS, 
 | **Bootloader (C++)** | — | — | — | — |
 | **Kernel (Core)** | — | — | M5, M6, M8 | L12, L20 |
 | **Kernel (Sched)** | — | — | M1 | L13, I2 |
-| **Kernel (FS)** | — | — | M4 | L12, L21 |
+| **Kernel (FS)** | — | — | M4 | L12, L22 |
 | **Kernel (MM)** | — | — | — | — |
 | **Kernel (Dev)** | — | H13, H14 | — | L8, L9 |
 | **Kernel (Syscall)** | — | — | M1 | — |

@@ -69,13 +69,16 @@ Verify with `grep` before relying on any API; do not invent one.
 - **fds 0–2 are ordinary open files** (a refcounted console `fs::file` from
   `syscall::tty_open_console`), not special cases: any fd may be the
   console, a VFS file or a pipe, and `dup2` can redirect them. `open()`
-  enforces its `O_*` access mode; console files are `O_RDWR`, pipe ends are
-  directional.
+  enforces its `O_*` access mode and implements `O_CREAT`/`O_EXCL`/
+  `O_TRUNC`/`O_APPEND` (created files are 0644); console files are
+  `O_RDWR`, pipe ends are directional. The shell's `<`, `>` and `>>` use
+  these flags. ramfs caps runtime files at 64 and total file data at
+  128 KiB so `O_CREAT` cannot exhaust the 256 KiB kernel heap.
 - **Blocking**: `sched::sleep_on()` returns `bool`; false means a caught
   signal is pending and the syscall must return `-EINTR`. There is no
   preemption: signals act at syscall exit and at IRQ return to ring 3.
 - **Disk layout** (sectors): 0 stage1, 2–10 stage2, 11–36 loader, 37+ stripped
-  `kernel.img` (`KERNEL_SECTORS` = 248). Owned by `bootloader/Makefile`; keep
+  `kernel.img` (`KERNEL_SECTORS` = 320). Owned by `bootloader/Makefile`; keep
   `stage1.asm`, `stage2.asm` and `bootloader/src/common/constants.inc` in
   sync (there is no `boot.hpp` anymore; CI checks the disk image layout).
 - **Branches**: `main` (stable) and `develop` (integration). Not `dev`.

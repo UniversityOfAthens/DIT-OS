@@ -47,9 +47,10 @@ userland/
 - `read()` may return less than requested: the kernel services at most
   `DIT_SYSCALL_BOUNCE_SIZE` (1 KiB) per call, so loop until 0. Size bulk
   buffers from that constant instead of hard-coding 256.
-- `open()` flags come from `libc/include/fcntl.h`; only the access mode
-  (`O_RDONLY`/`O_WRONLY`/`O_RDWR`) is implemented, and other bits return
-  `-EINVAL`.
+- `open()` flags come from `libc/include/fcntl.h`; the access mode plus
+  `O_CREAT`, `O_EXCL`, `O_TRUNC` and `O_APPEND` are implemented, and other
+  bits return `-EINVAL`. `O_CREAT` uses mode 0644 (there is no mode
+  argument).
 - Signals: `libc/include/signal.h` (`sigaction` fills in the
   `__dit_sig_restorer` trampoline from `crt0.asm`).
 - Inline assembly only inside the syscall wrappers.
@@ -73,7 +74,10 @@ userland/
   through the TTY ioctl modes (`TTY_IOC_*`). It is a job-control shell:
   programs run as process groups (`fork` + `setpgid` + `execve`, `/name`
   for a bare name), `|` pipelines (up to 4 stages, 8 args each), `&`,
-  `jobs`/`fg`/`bg`, `cd`/`pwd`. Foreground jobs get the console in cooked
+  `<`/`>`/`>>` redirections per stage, `jobs`/`fg`/`bg`, `cd`/`pwd`.
+  Redirection files are opened in the child; `cd`, `export`, `exit`,
+  `jobs`, `fg` and `bg` run in the shell and refuse redirection. Foreground
+  jobs get the console in cooked
   mode (`TTY_MODE_DEFAULT`, ISIG on) via `tcsetpgrp`; the prompt is raw.
   A `SIGCHLD` handler (SA_RESTART) records job state and reaps orphans.
   A 0 return from `read`/`getdents` is EOF; a negative return is an error

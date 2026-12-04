@@ -48,6 +48,19 @@ struct ramfs_file
 
 static uint32_t s_max_file_cap = 64 * 1024; /* simple cap for now */
 
+/* Runtime file creation is bounded: unlink does not free inodes or file data
+ * yet, so without a cap a process could exhaust the 256 KiB kernel heap by
+ * creating files in a loop. */
+constexpr uint32_t MAX_RAMFS_FILES = 64;
+
+/* File data shares the 256 KiB kernel heap with everything else. Keep the
+ * total ramfs allocation at half of it so a user cannot starve the kernel
+ * by writing large files (the per-file cap alone allows 64 * 64 KiB). */
+constexpr uint32_t MAX_RAMFS_DATA = 128 * 1024;
+
+static uint32_t s_file_count = 0;
+static uint32_t s_data_bytes = 0;
+
 static int kstrcmp(const char* a, const char* b)
 {
     if (a == b)
@@ -98,7 +111,6 @@ static int inode_lookup(fs::inode* dir, fs::dentry* target)
 
 static int inode_create(fs::inode* dir, fs::dentry* target, int mode)
 {
-    (void)mode; /* currently create() always makes a regular file */
     if (!dir || !target)
         return -EINVAL;
     if ((dir->i_mode & S_IFMT) != S_IFDIR)
@@ -115,15 +127,26 @@ static int inode_create(fs::inode* dir, fs::dentry* target, int mode)
             return -EEXIST;
     }
 
+    if (s_file_count >= MAX_RAMFS_FILES)
+        return -ENOSPC;
+
     fs::inode* ino = inode_create_file(dir->i_sb);
     if (!ino)
         return -ENOMEM;
+    /* create() makes a regular file; apply the caller's permission bits
+     * (there is no chmod, so this is the only way O_CREAT sets the mode). */
+    ino->i_mode = S_IFREG |
+                  (static_cast<uint32_t>(mode) & (S_IRWXU | S_IRWXG | S_IRWXO));
     ino->i_ops = &s_inode_ops;
     ino->i_file_ops = &s_file_ops;
 
     ramfs_entry* ne = (ramfs_entry*)mm::kmalloc(sizeof(ramfs_entry));
     if (!ne)
+    {
+        mm::kfree(ino->i_private);
+        mm::kfree(ino);
         return -ENOMEM;
+    }
     for (uint32_t i = 0; i < sizeof(ramfs_entry); i++)
         ((uint8_t*)ne)[i] = 0;
 
@@ -133,6 +156,7 @@ static int inode_create(fs::inode* dir, fs::dentry* target, int mode)
     ne->ino = ino;
     ne->next = d->entries;
     d->entries = ne;
+    s_file_count++;
 
     target->d_inode = ino;
     return 0;
@@ -164,7 +188,11 @@ static int inode_mkdir(fs::inode* dir, fs::dentry* target, int mode)
 
     ramfs_entry* ne = (ramfs_entry*)mm::kmalloc(sizeof(ramfs_entry));
     if (!ne)
+    {
+        mm::kfree(ino->i_private);
+        mm::kfree(ino);
         return -ENOMEM;
+    }
     for (uint32_t i = 0; i < sizeof(ramfs_entry); i++)
         ((uint8_t*)ne)[i] = 0;
 
@@ -253,6 +281,10 @@ static int file_write(fs::file* f, const void* buf, uint32_t size)
     if (!rf)
         return -EINVAL;
 
+    /* A zero-length write must not extend the file. */
+    if (size == 0)
+        return 0;
+
     // Compare without adding first so a huge size cannot wrap end_pos.
     if (f->f_pos > s_max_file_cap || size > s_max_file_cap - f->f_pos)
         return -ENOSPC;
@@ -272,6 +304,9 @@ static int file_write(fs::file* f, const void* buf, uint32_t size)
         }
         if (new_cap < end_pos)
             return -ENOSPC;
+        uint32_t grow = new_cap - rf->cap;
+        if (grow > MAX_RAMFS_DATA || s_data_bytes > MAX_RAMFS_DATA - grow)
+            return -ENOSPC;
 
         char* new_data = (char*)mm::kmalloc(new_cap);
         if (!new_data)
@@ -282,7 +317,16 @@ static int file_write(fs::file* f, const void* buf, uint32_t size)
             kmemcpy(new_data, rf->data, rf->size);
         mm::kfree(rf->data);
         rf->data = new_data;
+        s_data_bytes += grow;
         rf->cap = new_cap;
+    }
+
+    /* A write past EOF must not expose stale bytes from an earlier, larger
+     * file (or another allocation) through the hole. */
+    if ((uint32_t)f->f_pos > rf->size)
+    {
+        for (uint32_t i = rf->size; i < (uint32_t)f->f_pos; i++)
+            rf->data[i] = 0;
     }
 
     kmemcpy(rf->data + f->f_pos, buf, size);
@@ -292,6 +336,25 @@ static int file_write(fs::file* f, const void* buf, uint32_t size)
 
     f->f_inode->i_size = rf->size;
     return (int)size;
+}
+
+static int file_truncate(fs::file* f)
+{
+    if (!f || !f->f_inode)
+        return -EBADF;
+    if ((f->f_inode->i_mode & S_IFMT) != S_IFREG)
+        return -EISDIR;
+
+    ramfs_file* rf = (ramfs_file*)f->f_inode->i_private;
+    if (!rf)
+        return -EINVAL;
+
+    /* Keep the allocation for reuse; the write path zeroes any hole it
+     * creates, so the old bytes can never be read back. */
+    rf->size = 0;
+    f->f_inode->i_size = 0;
+    f->f_pos = 0;
+    return 0;
 }
 
 static int file_release(fs::inode* ino, fs::file* f)
@@ -355,6 +418,8 @@ static void seed_file(fs::inode* root, const char* name, const uint8_t* data,
         return;
     if (size > s_max_file_cap)
         return;
+    if (size > MAX_RAMFS_DATA || s_data_bytes > MAX_RAMFS_DATA - size)
+        return;
     fs::dentry t;
     for (uint32_t i = 0; i < sizeof(t); i++)
         ((uint8_t*)&t)[i] = 0;
@@ -383,6 +448,7 @@ static void seed_file(fs::inode* root, const char* name, const uint8_t* data,
     rf->data = (char*)buffer;
     rf->size = size;
     rf->cap = size;
+    s_data_bytes += size;
     ino->i_size = size;
 }
 
@@ -493,6 +559,7 @@ void init()
     s_file_ops.open = file_open;
     s_file_ops.read = file_read;
     s_file_ops.write = file_write;
+    s_file_ops.truncate = file_truncate;
     s_file_ops.release = file_release;
     s_file_ops.readdir = file_readdir;
 

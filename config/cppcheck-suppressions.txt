@@ -16,6 +16,3 @@ comparePointers:kernel/arch/x86_64/boot/main.cpp
 # ISSUES.md entry.
 # ISSUES.md L20: core::panic/panicf not declared noreturn.
 nullPointerRedundantCheck:kernel/sched/sched.cpp
-# ISSUES.md L21: locals named SEEK_* collide with libc macros. WARNING: while
-# this is suppressed cppcheck does not analyse vfs.cpp at all.
-syntaxError:kernel/fs/vfs.cpp

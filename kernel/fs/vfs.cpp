@@ -194,6 +194,83 @@ inode* vfs_path_lookup(const char* path, dentry** out_dentry)
     return traverse_path(path, out_dentry);
 }
 
+int vfs_create(const char* path, int mode)
+{
+    if (!path || path[0] != '/')
+        return -EINVAL;
+
+    /* Bound the path before walking it: syscalls cap paths at the same size,
+     * and it also bounds the final component to dentry::d_name. */
+    uint32_t len = 0;
+    while (path[len])
+    {
+        if (len == sizeof(dentry::d_name) - 1)
+            return -ENAMETOOLONG;
+        len++;
+    }
+    if (len == 0 || path[len - 1] == '/')
+        return -EINVAL;
+
+    uint32_t slash = len;
+    while (slash > 0 && path[slash - 1] != '/')
+        slash--;
+    if (slash == 0)
+        return -EINVAL;
+
+    const char* name = path + slash;
+    if (kstrcmp(name, ".") == 0 || kstrcmp(name, "..") == 0)
+        return -EINVAL;
+
+    /* The parent path keeps its leading slash and drops the final
+     * component; "/foo" has the parent "/". */
+    char parent[sizeof(dentry::d_name)];
+    uint32_t plen = 0;
+    if (slash == 1)
+    {
+        parent[plen++] = '/';
+    }
+    else
+    {
+        for (uint32_t i = 0; i + 1 < slash; i++)
+            parent[plen++] = path[i];
+    }
+    parent[plen] = '\0';
+
+    dentry* pd = nullptr;
+    inode* pino = vfs_path_lookup(parent, &pd);
+    if (!pino || !pd)
+        return -ENOENT;
+    if ((pino->i_mode & S_IFMT) != S_IFDIR)
+    {
+        dentry_put(pd);
+        return -ENOTDIR;
+    }
+    if (!pino->i_ops || !pino->i_ops->create)
+    {
+        dentry_put(pd);
+        return -EINVAL;
+    }
+
+    dentry* target = alloc_dentry();
+    if (!target)
+    {
+        dentry_put(pd);
+        return -ENOMEM;
+    }
+    uint32_t n = 0;
+    while (n < sizeof(target->d_name) - 1 && name[n])
+    {
+        target->d_name[n] = name[n];
+        n++;
+    }
+    target->d_name[n] = '\0';
+
+    int rc = pino->i_ops->create(pino, target, mode);
+    dentry_put(target);
+    dentry_put(pd);
+    return rc;
+}
+
 file* vfs_open(const char* path, int flags)
 {
     dentry* d = nullptr;
@@ -262,7 +339,26 @@ int vfs_write(file* f, const void* buf, uint32_t size)
     uint32_t access = f->f_flags & O_ACCMODE;
     if (access != O_WRONLY && access != O_RDWR)
         return -EBADF;
+    /* O_APPEND moves the position to EOF before every write. Pipes and the
+     * console have no inode and no meaningful append position. */
+    if (f->f_flags & O_APPEND)
+    {
+        if (!f->f_inode)
+            return -ESPIPE;
+        f->f_pos = f->f_inode->i_size;
+    }
     return f->f_ops->write(f, buf, size);
+}
+
+int vfs_truncate(file* f)
+{
+    if (!f || !f->f_ops || !f->f_ops->truncate)
+        return -EINVAL;
+    /* Truncation changes file contents, so it needs write access. */
+    uint32_t access = f->f_flags & O_ACCMODE;
+    if (access != O_WRONLY && access != O_RDWR)
+        return -EBADF;
+    return f->f_ops->truncate(f);
 }
 
 int64_t vfs_lseek(file* f, int64_t offset, int whence)
@@ -270,28 +366,25 @@ int64_t vfs_lseek(file* f, int64_t offset, int whence)
     if (!f)
         return -EINVAL;
     /* Pipes and the console have no inode and no position (POSIX ESPIPE);
-     * SEEK_END below would dereference the missing inode. */
+     * VFS_SEEK_END below would dereference the missing inode. */
     if (!f->f_inode)
         return -ESPIPE;
-    const int SEEK_SET = 0;
-    const int SEEK_CUR = 1;
-    const int SEEK_END = 2;
 
     /* Work in a signed position: the result must be non-negative and fit in
      * int64_t, so neither a negative offset nor a huge one can wrap the
      * uint64_t f_pos into an out-of-range value. */
     int64_t base;
-    if (whence == SEEK_SET)
+    if (whence == VFS_SEEK_SET)
     {
         base = 0;
     }
-    else if (whence == SEEK_CUR)
+    else if (whence == VFS_SEEK_CUR)
     {
         if (f->f_pos > (uint64_t)INT64_MAX)
             return -EINVAL;
         base = (int64_t)f->f_pos;
     }
-    else if (whence == SEEK_END)
+    else if (whence == VFS_SEEK_END)
     {
         if (f->f_inode->i_size > (uint64_t)INT64_MAX)
             return -EINVAL;
