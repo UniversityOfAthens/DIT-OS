@@ -271,7 +271,7 @@ natural home is with or after the `0.1.0-alpha` usable milestone.
 - [x] Job control: process groups, stop/continue, `waitpid` WUNTRACED/WCONTINUED, console foreground group, ^C/^Z/^\
 - [x] `SIGCHLD` to the parent, and to init for reparented zombies (M41)
 - [ ] Preemptive scheduling (timer-driven; see `ISSUES.md` I2)
-- [ ] Sessions (`setsid`) and orphaned process groups (`ISSUES.md` L22)
+- [x] Sessions (`setsid`) and orphaned process groups
 - [x] Reparent children to PID 1 when a task exits (M40)
 - [x] Panic when PID 1 exits instead of idling forever (M36)
 

@@ -207,7 +207,7 @@ None open.
 | **Issue** | Both functions halt forever but lack `KERNEL_NORETURN`, so the compiler and cppcheck treat code after them as reachable (cppcheck `nullPointerRedundantCheck` in `kernel/sched/sched.cpp`, baselined in `config/cppcheck-suppressions.txt`). |
 | **Fix** | Include `core/compiler.hpp` and declare both `KERNEL_NORETURN`; drop the suppression. |
 
-### L22. ramfs `unlink` leaks the inode and its file data
+### L26. ramfs `unlink` leaks the inode and its file data
 
 | Field | Value |
 |-------|-------|
@@ -269,7 +269,7 @@ The TODO list documents extensive planned work including SMP, APIC, proper VFS, 
 | **Bootloader (C++)** | — | — | — | — |
 | **Kernel (Core)** | — | — | M5, M6, M8 | L12, L20 |
 | **Kernel (Sched)** | — | — | M1 | L13, I2 |
-| **Kernel (FS)** | — | — | M4 | L12, L22 |
+| **Kernel (FS)** | — | — | M4 | L12, L26 |
 | **Kernel (MM)** | — | — | — | — |
 | **Kernel (Dev)** | — | H13, H14 | — | L8, L9 |
 | **Kernel (Syscall)** | — | — | M1 | — |
