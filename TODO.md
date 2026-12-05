@@ -27,7 +27,7 @@ Semantic Versioning, interpreted for the pre-1.0 alpha series:
 | M46 pipe heap cap, L24 floppy read retry, L25 TTY line buffer, version accessors | patch | `0.1.1-alpha` | released 2026-12-04 |
 | H20 BIOS geometry probe, L23 SIGCHLD auto-reap + SA_NOCLDWAIT, L22 sessions (setsid/getsid + job-control boundaries), M35 malloc free list, M18 shell read errors, M17 userland errno + execve .bss mapping, M28 1 KiB bounce buffer, M31/L7 ABI layout pins, M47 open access modes, M10 ATA bounds, M7 driver/VMM errno values, M9 vfs_lseek positions | patch | `0.1.2-alpha` | released 2026-12-04 |
 | Shell redirections (`<`, `>`, `>>`) + open `O_CREAT`/`O_EXCL`/`O_TRUNC`/`O_APPEND` + L21 `vfs.cpp` cppcheck | minor | `0.2.0-alpha` | released 2026-12-05 |
-| Timer preemption, POSIX interval timers (`nanosleep`, `setitimer`, `getitimer`), System V shared memory, M19 `_exit` cleanup | minor | `0.3.0-alpha` | unreleased |
+| Timer preemption, POSIX interval timers (`nanosleep`, `setitimer`, `getitimer`), System V shared memory, M19 `_exit` cleanup | minor | `0.3.0-alpha` | released 2026-12-05 |
 | Stable ABI / breaking disk-format or syscall changes | major | `1.0.0` | future |
 
 Each individual fix also carries its own `**Bump**` row in `ISSUES.md`.
