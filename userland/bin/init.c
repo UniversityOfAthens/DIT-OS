@@ -9,7 +9,10 @@
 #include "signal.h"
 #include "stdio.h"
 #include "stdlib.h"
+#include "sys/shm.h"
 #include "sys/stat.h"
+#include "sys/time.h"
+#include "time.h"
 
 void userland_shell_main(void);
 
@@ -902,8 +905,8 @@ static void test_fault_signals(void)
                 "a divide error is SIGFPE even when ignored");
 }
 
-/* There is no preemption: a task spinning in user mode only sees a signal
- * when an IRQ (the timer) returns to it. */
+/* A spinning task still takes timer IRQs, so a signal is delivered at the
+ * next IRQ return even though the task never enters a syscall. */
 static void test_signal_spinning_child(void)
 {
     int pid = fork();
@@ -919,6 +922,297 @@ static void test_signal_spinning_child(void)
     int status = wait_status(pid, 0);
     check_value(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM, status,
                 "a signal reaches a task spinning in user mode");
+}
+
+/* ---- Time and shared memory ------------------------------------------ */
+
+static void test_nanosleep(void)
+{
+    struct timespec zero = { 0, 0 };
+    int r = nanosleep(&zero, 0);
+    check_value(r == 0, r, "nanosleep(0) returns immediately");
+
+    /* Arm a one-shot SIGALRM, then sleep for a second: the signal must cut
+     * the sleep short and report the time left. */
+    g_sig_count = 0;
+    r = install(SIGALRM, count_signal, 0);
+    check_value(r == 0, r, "install the SIGALRM handler");
+
+    struct itimerval timer;
+    timer.it_interval.tv_sec = 0;
+    timer.it_interval.tv_usec = 0;
+    timer.it_value.tv_sec = 0;
+    timer.it_value.tv_usec = 20000;
+    r = setitimer(ITIMER_REAL, &timer, 0);
+    check_value(r == 0, r, "setitimer arms ITIMER_REAL");
+
+    struct timespec req = { 1, 0 };
+    struct timespec rem = { -1, -1 };
+    r = nanosleep(&req, &rem);
+    check_value(r == -EINTR, r, "SIGALRM interrupts nanosleep");
+    check_value(g_sig_count > 0, g_sig_count, "the SIGALRM handler ran");
+    check_value(g_sig_last == SIGALRM, g_sig_last, "SIGALRM is delivered");
+    check(rem.tv_sec == 0 && rem.tv_nsec > 0,
+          "nanosleep reports the time left after EINTR");
+
+    struct itimerval left;
+    r = getitimer(ITIMER_REAL, &left);
+    check_value(r == 0, r, "getitimer after a one-shot expiry");
+    check(left.it_value.tv_sec == 0 && left.it_value.tv_usec == 0,
+          "a one-shot itimer is disarmed after firing");
+    check(left.it_interval.tv_sec == 0 && left.it_interval.tv_usec == 0,
+          "a one-shot itimer has no reload value");
+    (void)install(SIGALRM, SIG_DFL, 0);
+}
+
+static void test_setitimer(void)
+{
+    g_sig_count = 0;
+    int r = install(SIGALRM, count_signal, 0);
+    check_value(r == 0, r, "install the SIGALRM handler");
+
+    struct itimerval timer;
+    timer.it_interval.tv_sec = 0;
+    timer.it_interval.tv_usec = 20000;
+    timer.it_value.tv_sec = 0;
+    timer.it_value.tv_usec = 20000;
+    r = setitimer(ITIMER_REAL, &timer, 0);
+    check_value(r == 0, r, "setitimer arms a repeating timer");
+
+    struct itimerval old;
+    r = getitimer(ITIMER_REAL, &old);
+    check_value(r == 0, r, "getitimer reports the armed timer");
+    check(old.it_value.tv_usec > 0, "getitimer reports time until expiry");
+    check_value(old.it_interval.tv_usec == 20000, old.it_interval.tv_usec,
+                "getitimer reports the reload value");
+
+    /* Spin in user mode: only timer IRQs returning to ring 3 can run the
+     * handler, which is exactly what this checks. */
+    for (volatile unsigned int i = 0; i < 500000000u && g_sig_count < 2; i++)
+    {
+    }
+    check_value(g_sig_count >= 2, g_sig_count,
+                "a repeating itimer fires repeatedly");
+
+    struct itimerval disarm;
+    disarm.it_interval.tv_sec = 0;
+    disarm.it_interval.tv_usec = 0;
+    disarm.it_value.tv_sec = 0;
+    disarm.it_value.tv_usec = 0;
+    r = setitimer(ITIMER_REAL, &disarm, &old);
+    check_value(r == 0, r, "setitimer disarms the timer");
+    check(old.it_value.tv_usec > 0, "disarming returns the old value");
+    r = getitimer(ITIMER_REAL, &old);
+    check_value(r == 0, r, "getitimer after disarm");
+    check(old.it_value.tv_sec == 0 && old.it_value.tv_usec == 0,
+          "a disarmed timer reports no value");
+    check(old.it_interval.tv_sec == 0 && old.it_interval.tv_usec == 0,
+          "a disarmed timer reports no interval");
+    (void)install(SIGALRM, SIG_DFL, 0);
+}
+
+static void test_sec_time(void)
+{
+    int r = nanosleep((const struct timespec*)0x1000, 0);
+    check_value(r == -EFAULT, r, "security: nanosleep rejects a bad pointer");
+
+    struct timespec bad = {0, 1000000000};
+    r = nanosleep(&bad, 0);
+    check_value(r == -EINVAL, r, "security: nanosleep rejects tv_nsec >= 1e9");
+    bad.tv_sec = -1;
+    bad.tv_nsec = 0;
+    r = nanosleep(&bad, 0);
+    check_value(r == -EINVAL, r, "security: nanosleep rejects a negative time");
+
+    struct itimerval it;
+    it.it_interval.tv_sec = 0;
+    it.it_interval.tv_usec = 0;
+    it.it_value.tv_sec = 0;
+    it.it_value.tv_usec = 0;
+    r = setitimer(2, &it, 0);
+    check_value(r == -EINVAL, r, "security: setitimer rejects an unknown timer");
+    r = setitimer(ITIMER_REAL, (const struct itimerval*)0x1000, 0);
+    check_value(r == -EFAULT, r, "security: setitimer rejects a bad pointer");
+    it.it_value.tv_usec = 1000000;
+    r = setitimer(ITIMER_REAL, &it, 0);
+    check_value(r == -EINVAL, r, "security: setitimer rejects tv_usec >= 1e6");
+    r = getitimer(ITIMER_REAL, (struct itimerval*)0x1000);
+    check_value(r == -EFAULT, r, "security: getitimer rejects a bad pointer");
+}
+
+static void test_shm(void)
+{
+    int id = shmget(IPC_PRIVATE, 4096, IPC_CREAT | 0600);
+    check_value(id >= 0, id, "shmget creates a private segment");
+    if (id < 0)
+        return;
+
+    int* p = (int*)shmat(id, 0, 0);
+    check_value((int)p > 0, (int)p, "shmat returns a user address");
+    if ((int)p <= 0)
+    {
+        (void)shmctl(id, IPC_RMID, 0);
+        return;
+    }
+    p[0] = 0x12345678;
+    p[1] = 0;
+
+    int pid = fork();
+    if (pid == 0)
+    {
+        p[1] = 0x0abcdef;
+        exit(0);
+    }
+    check_value(pid >= 0, pid, "fork with a shared mapping");
+    if (pid > 0)
+    {
+        int status = wait_status(pid, 0);
+        check_value(WIFEXITED(status) && WEXITSTATUS(status) == 0, status,
+                    "the shared-memory child exits");
+    }
+    check_value(p[1] == 0x0abcdef, p[1],
+                "a shared page is visible across fork");
+
+    check_value(shmdt(p) == 0, -1, "shmdt detaches the segment");
+    int* q = (int*)shmat(id, 0, 0);
+    check_value((int)q > 0, (int)q, "shmat re-attaches the segment");
+    if ((int)q > 0)
+    {
+        check_value(q[0] == 0x12345678, q[0],
+                    "shared memory survives a detach");
+        check_value(q[1] == 0x0abcdef, q[1], "shared memory keeps fork writes");
+        check_value(shmctl(id, IPC_RMID, 0) == 0, -1,
+                    "shmctl(IPC_RMID) removes the segment");
+        q[0] = 7;
+        check_value(q[0] == 7, q[0],
+                    "a removed segment stays usable while attached");
+        check_value(shmdt(q) == 0, -1, "detach the removed segment");
+        void* gone = shmat(id, 0, 0);
+        check_value((int)gone == -EINVAL, (int)gone,
+                    "a removed segment cannot be re-attached");
+    }
+
+    /* Keyed lookup and IPC_EXCL. */
+    int key = 0x5151;
+    int a = shmget(key, 4096, IPC_CREAT | 0600);
+    check_value(a >= 0, a, "shmget creates a keyed segment");
+    if (a < 0)
+        return;
+    int b = shmget(key, 4096, 0600);
+    check_value(b == a, b, "shmget finds an existing key");
+    int c = shmget(key, 4096, IPC_CREAT | IPC_EXCL | 0600);
+    check_value(c == -EEXIST, c, "IPC_EXCL rejects an existing key");
+    int big = shmget(key, 8192, 0600);
+    check_value(big == -EINVAL, big,
+                "an existing key rejects a larger request");
+    check_value(shmctl(a, IPC_RMID, 0) == 0, -1, "remove the keyed segment");
+    int gone_key = shmget(key, 4096, 0600);
+    check_value(gone_key == -ENOENT, gone_key,
+                "a removed key is no longer found");
+}
+
+static void test_sec_shm(void)
+{
+    int r = shmget(IPC_PRIVATE, 0, IPC_CREAT);
+    check_value(r == -EINVAL, r, "security: shmget rejects a zero size");
+    r = shmget(IPC_PRIVATE, 0xfffff000u, IPC_CREAT);
+    check_value(r == -EINVAL, r, "security: shmget rejects a wrapping size");
+    r = shmget(IPC_PRIVATE, 256 * 1024 + 1, IPC_CREAT);
+    check_value(r == -EINVAL, r, "security: shmget caps the segment size");
+    r = shmget(IPC_PRIVATE, 4096, 0x80000000u);
+    check_value(r == -EINVAL, r, "security: shmget rejects unknown flags");
+
+    int id = shmget(IPC_PRIVATE, 4096, IPC_CREAT | 0600);
+    check_value(id >= 0, id, "security: shmget creates a probe segment");
+    if (id < 0)
+        return;
+
+    void* p = shmat(id, (void*)0x00400000, 0);
+    check_value((int)p == -EINVAL, (int)p,
+                "security: shmat rejects a requested address");
+    p = shmat(id, 0, 0x80000000u);
+    check_value((int)p == -EINVAL, (int)p,
+                "security: shmat rejects unknown flags");
+    r = shmdt((void*)0x00400000);
+    check_value(r == -EINVAL, r,
+                "security: shmdt rejects an unattached address");
+    r = shmdt((void*)0x00400001);
+    check_value(r == -EINVAL, r,
+                "security: shmdt rejects an unaligned address");
+    r = shmctl(id, 1, 0);
+    check_value(r == -EINVAL, r, "security: shmctl rejects an unknown command");
+    r = shmctl(-1, IPC_RMID, 0);
+    check_value(r == -EINVAL, r, "security: shmctl rejects an invalid id");
+    check_value(shmctl(id, IPC_RMID, 0) == 0, -1,
+                "security: remove the probe segment");
+}
+
+/* Two CPU-bound children share counters with the parent. The parent sleeps
+ * while both spin: only timer-driven preemption lets both make progress, and
+ * the sleep itself proves that the timer wakes blocked tasks. */
+static void test_preemption(void)
+{
+    int id = shmget(IPC_PRIVATE, 4096, IPC_CREAT | 0600);
+    check_value(id >= 0, id, "preemption probe creates a shared segment");
+    if (id < 0)
+        return;
+    volatile int* counters = (volatile int*)shmat(id, 0, 0);
+    check_value((int)counters > 0, (int)counters,
+                "preemption probe maps its counters");
+    if ((int)counters <= 0)
+    {
+        (void)shmctl(id, IPC_RMID, 0);
+        return;
+    }
+    counters[0] = 0;
+    counters[1] = 0;
+
+    int pid1 = fork();
+    if (pid1 == 0)
+    {
+        for (;;)
+            counters[0]++;
+    }
+    check_value(pid1 > 0, pid1, "preemption probe forks the first spinner");
+    if (pid1 <= 0)
+    {
+        (void)shmdt((void*)counters);
+        (void)shmctl(id, IPC_RMID, 0);
+        return;
+    }
+
+    int pid2 = fork();
+    if (pid2 == 0)
+    {
+        for (;;)
+            counters[1]++;
+    }
+    check_value(pid2 > 0, pid2, "preemption probe forks the second spinner");
+    if (pid2 <= 0)
+    {
+        kill(pid1, SIGKILL);
+        (void)wait_status(pid1, 0);
+        (void)shmdt((void*)counters);
+        (void)shmctl(id, IPC_RMID, 0);
+        return;
+    }
+
+    struct timespec req = { 0, 100000000 };
+    int r = nanosleep(&req, 0);
+    check_value(r == 0, r, "nanosleep wakes without a signal");
+    int first = counters[0];
+    int second = counters[1];
+    check_value(first > 0, first, "the first spinner made progress");
+    check_value(second > 0, second, "the second spinner made progress");
+
+    kill(pid1, SIGKILL);
+    kill(pid2, SIGKILL);
+    (void)wait_status(pid1, 0);
+    (void)wait_status(pid2, 0);
+    check_value(shmdt((void*)counters) == 0, -1,
+                "detach the preemption counters");
+    check_value(shmctl(id, IPC_RMID, 0) == 0, -1,
+                "remove the preemption segment");
 }
 
 /* Job control: stop, report with WUNTRACED, continue, report with
@@ -2201,6 +2495,12 @@ int main(int argc, char** argv)
     test_sigchld_autoreap();
     test_fault_signals();
     test_signal_spinning_child();
+    test_nanosleep();
+    test_setitimer();
+    test_sec_time();
+    test_shm();
+    test_sec_shm();
+    test_preemption();
     test_stop_continue();
     test_process_groups();
     test_sessions();

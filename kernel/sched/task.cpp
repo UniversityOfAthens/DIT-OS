@@ -79,6 +79,9 @@ bool task_init(Task* t, void (*entry)(), uint32_t* stack, uint32_t stack_size,
         t->actions[sig].restorer = 0;
     }
     t->wait_queue = nullptr;
+    t->sleep_deadline = 0;
+    t->itimer_next = 0;
+    t->itimer_interval = 0;
     return true;
 }
 

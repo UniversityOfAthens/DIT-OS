@@ -22,6 +22,10 @@ constexpr uint32_t PTE_A = 1u << 5; // Accessed
 constexpr uint32_t PTE_D = 1u << 6; // Dirty (PTE only)
 constexpr uint32_t PTE_PS = 1u << 7; // Page Size (PDE: 4MB page)
 constexpr uint32_t PTE_G = 1u << 8; // Global
+/** Software bit: a writable System V shared-memory page. fork() must keep
+ *  these writable and shared instead of turning them copy-on-write. Bits
+ *  9-11 are free for the OS (Intel SDM 4.5). */
+constexpr uint32_t PTE_SHARED = 1u << 9;
 
 // Default kernel mapping flags
 constexpr uint32_t PTE_KERNEL = PTE_P | PTE_RW;

@@ -47,6 +47,22 @@ struct WaitQueue
  * return may be spurious, so callers re-check their condition. */
 bool sleep_on(WaitQueue* wq);
 
+/** Block the current task for @ticks PIT ticks (100 Hz). Must be called with
+ * interrupts disabled and returns with them still disabled. Returns 0 when
+ * the deadline passed or -EINTR when a signal woke the task first; @remaining
+ * receives the ticks left (0 on success). Pending default actions run first,
+ * like sleep_on(). */
+int sleep_ticks(uint32_t ticks, uint32_t* remaining);
+
+/** Timer IRQ hook: wake sleepers whose deadline passed, fire interval timers
+ * (SIGALRM) and request a preemption when the current time slice is over.
+ * @from_user is true when the IRQ interrupted ring 3. IRQs are disabled. */
+void timer_tick(uint32_t now, bool from_user);
+
+/** Take a pending timer-driven preemption request (and clear it). Called on
+ * the way back to ring 3; kernel code is never preempted. */
+bool take_preempt_request();
+
 /** Make every task sleeping on @wq runnable. Safe to call from an IRQ. */
 void wake_up_all(WaitQueue* wq);
 

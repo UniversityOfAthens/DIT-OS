@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 // Kernel version
-const char* kernel_version = "DIT-OS 0.2.0-alpha";
+const char* kernel_version = "DIT-OS 0.3.0-alpha";
 
 // Simple VGA text buffer
 volatile uint16_t* vga_buffer = (uint16_t*)0xB8000;
@@ -300,6 +300,10 @@ extern "C" void interrupt_handler(uint32_t vector, uint32_t error_code,
     if (vector == arch::IRQ_BASE + 0)
     {
         dev::timer_tick();
+        /* Sleepers, SIGALRM timers and the preemption slice. Preemption is
+         * only requested when the IRQ interrupted ring 3 (see
+         * interrupt_dispatch). */
+        sched::timer_tick(dev::timer_ticks(), (regs[arch::FRAME_CS] & 3u) != 0);
         return;
     }
     if (vector == arch::IRQ_BASE + dev::SERIAL_COM1_IRQ)

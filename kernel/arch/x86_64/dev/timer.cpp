@@ -19,7 +19,7 @@ static volatile uint32_t s_ticks;
 void timer_init()
 {
     s_ticks = 0;
-    timer_set_hz(100);
+    timer_set_hz(TIMER_HZ);
 }
 
 void timer_set_hz(uint32_t hz)

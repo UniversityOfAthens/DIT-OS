@@ -103,17 +103,6 @@ None open.
 | **Issue** | The entire kernel compiles with `-m32`, uses 32-bit paging, 32-bit GDT/IDT entries, and links as `elf32-i386`. The directory is named `x86_64` which is misleading. AGENTS.md acknowledges this as a known misnomer. |
 | **Fix** | Rename `arch/x86_64/` to `arch/i386/` or `arch/x86/` throughout the project. |
 
-### M19. `_exit()` calls inline `exit()` — fragile coupling
-
-| Field | Value |
-|-------|-------|
-| **File** | `userland/libc/src/stdlib/exit.c` |
-| **Line** | 8 |
-| **Issue** | `_exit(code)` calls `exit(code)`, which is a static inline function from `syscall.h`. If `syscall.h` is not included or the inline is removed, `_exit` silently breaks. |
-| **Fix** | Have `_exit` call `dit_sys_exit()` directly instead of going through the inline wrapper. |
-
----
-
 ## LOW — Cleanup, style, and minor issues
 
 ### L2. `userland/include/syscall.h` uses `int` instead of `ssize_t` for return types
@@ -219,14 +208,15 @@ None open.
 
 ## INFO — Known design decisions, planned features, or documentation gaps
 
-### I2. Scheduling is cooperative; signals act on the way back to user mode
+### I2. Ring-3 tasks are preempted by the timer; kernel mode is not
 
-There is no preemption: the timer only counts ticks, so a task runs until it
-blocks or exits. Signals are delivered at syscall exit and at IRQ/exception
-return to ring 3, which is what lets `^C`, `^Z` or `kill` stop a task that
-spins in user mode, but other tasks still do not run while it spins. The
-permission model has no UIDs: a process may signal itself and its
-descendants. init (PID 1) discards signals it has no handler for.
+The PIT IRQ gives each user task a 5-tick (50 ms) time slice. When it expires,
+`interrupt_dispatch()` calls `sched::schedule()` on the way back to ring 3.
+Kernel code (syscalls, faults, IRQ handlers) is never preempted, so the kernel
+still needs no spinlocks and has no reentrancy. Signals are delivered at
+syscall exit and at IRQ/exception return to ring 3. The permission model has
+no UIDs: a process may signal itself and its descendants. init (PID 1)
+discards signals it has no handler for.
 
 ### I3. Userland is a single standalone ring-3 image
 
@@ -251,6 +241,19 @@ All test infrastructure (unit tests for mm/sched/fs, integration tests, test run
 
 `PROJECT_STRUCTURE.md` describes these directories, but they have not been created yet.
 
+### I8. System V shared memory trusts the segment id and has no automatic cleanup
+
+`shmget` accepts and ignores the mode bits, and `shmat` only needs a segment
+id: with no UIDs there is nothing to check against. Segments are a fixed
+table (16 segments, up to 64 pages each) and are only freed by
+`shmctl(IPC_RMID)` once the last attachment detaches, so a process that
+creates a segment and exits without removing it leaks those frames until
+reboot. `shmctl` implements only `IPC_RMID` (no `IPC_STAT`/`IPC_SET`), `shmat`
+only accepts a NULL address, and a removed segment reports `-EINVAL` rather
+than `-EIDRM` (the errno does not exist yet). Attachments are dropped by
+`execve` (the old address space is destroyed) even though POSIX preserves
+them; interval timers do survive `execve`.
+
 ### I9. Multiboot files are compiled but unused
 
 `multiboot.asm` and `multiboot2.asm` are compiled and linked into the kernel, but the bootloader does not use Multiboot (it uses a custom stage2 instead). The headers exist for potential GRUB compatibility.
@@ -270,11 +273,11 @@ The TODO list documents extensive planned work including SMP, APIC, proper VFS, 
 | **Kernel (Core)** | — | — | M5, M6, M8 | L12, L20 |
 | **Kernel (Sched)** | — | — | M1 | L13, I2 |
 | **Kernel (FS)** | — | — | M4 | L12, L26 |
-| **Kernel (MM)** | — | — | — | — |
+| **Kernel (MM)** | — | — | — | I8 |
 | **Kernel (Dev)** | — | H13, H14 | — | L8, L9 |
 | **Kernel (Syscall)** | — | — | M1 | — |
 | **Kernel (Arch)** | — | — | M1 | — |
-| **Userland** | — | — | M19 | L2, L3, L4 |
+| **Userland** | — | — | — | L2, L3, L4 |
 | **Build System** | — | — | M13, M15 | L10, L16 |
 | **Config/Tests/Tools** | — | — | — | I4, I5, I6, I7 |
 | **Docs/Conventions** | — | — | M16 | I3, I9, I10 |

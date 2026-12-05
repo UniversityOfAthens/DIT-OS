@@ -45,7 +45,15 @@ enum SyscallNumber : uint32_t
     SYS_setsid = 29,
     SYS_getsid = 30,
 
-    SYS_MAX = 31
+    SYS_nanosleep = 31,
+    SYS_setitimer = 32,
+    SYS_getitimer = 33,
+    SYS_shmget = 34,
+    SYS_shmat = 35,
+    SYS_shmdt = 36,
+    SYS_shmctl = 37,
+
+    SYS_MAX = 38
 };
 
 } // namespace syscall

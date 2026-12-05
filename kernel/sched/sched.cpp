@@ -11,6 +11,7 @@
 #include "mm/kmalloc.hpp"
 #include "mm/vmm.hpp"
 #include "dev/serial.hpp"
+#include "dev/timer.hpp"
 #include "errno_defs.hpp"
 #include <stdint.h>
 
@@ -35,6 +36,16 @@ WaitQueue& child_wait_queue()
 static Task s_idle;
 /* Idle also takes IRQs (serial, timer) on this stack. */
 static uint32_t s_idle_stack[1024];
+
+/* Tasks blocked in sleep_ticks(), linked through Task::wait_queue/next.
+ * Reusing the wait-queue links means task_wake() (a signal) unlinks a sleeper
+ * exactly like any other blocked task. */
+static WaitQueue s_sleepers;
+
+/* Time slice: 5 ticks at the 100 Hz PIT rate. Only user-mode time counts. */
+constexpr uint32_t PREEMPT_TICKS = 5;
+static uint32_t s_preempt_countdown = PREEMPT_TICKS;
+static bool s_preempt_pending;
 
 void task_register(Task* t)
 {
@@ -393,6 +404,10 @@ static void switch_to_next()
     Task* next = schedule_next();
     if (next == prev)
         return;
+    /* A preemption request belongs to the task being switched out; the new
+     * task gets a fresh slice. */
+    s_preempt_pending = false;
+    s_preempt_countdown = PREEMPT_TICKS;
     check_stack(prev);
     task_activate(next);
     switch_to(prev, next);
@@ -429,6 +444,92 @@ bool sleep_on(WaitQueue* wq)
     wq->head = t;
     switch_to_next();
     return true;
+}
+
+int sleep_ticks(uint32_t ticks, uint32_t* remaining)
+{
+    Task* t = current_task;
+    if (!t || t == idle_task)
+    {
+        core::panic("sleep_ticks: no task context to block");
+        for (;;)
+            asm volatile("hlt");
+    }
+    if (remaining)
+        *remaining = ticks;
+    if (ticks == 0)
+        return 0;
+    /* Run pending default actions first: a fatal signal must not be delayed
+     * for the whole sleep (same contract as sleep_on()). */
+    if (signal_interrupt_pending())
+        return -EINTR;
+
+    t->state = TaskState::Blocked;
+    run_queue_remove(t);
+    t->sleep_deadline = dev::timer_ticks() + ticks;
+    t->wait_queue = &s_sleepers;
+    t->next = s_sleepers.head;
+    s_sleepers.head = t;
+    switch_to_next();
+
+    /* Resumed by the timer (deadline passed) or by a signal (task_wake()
+     * removed us from the sleep queue). */
+    int32_t left = static_cast<int32_t>(t->sleep_deadline - dev::timer_ticks());
+    if (left < 0)
+        left = 0;
+    if (remaining)
+        *remaining = static_cast<uint32_t>(left);
+    return left > 0 ? -EINTR : 0;
+}
+
+void timer_tick(uint32_t now, bool from_user)
+{
+    /* Wake sleepers whose deadline passed. task_wake() unlinks the task and
+     * puts it on the run queue; iterating with a saved next pointer is safe
+     * because only the current entry is unlinked. */
+    Task* t = s_sleepers.head;
+    while (t)
+    {
+        Task* next = t->next;
+        if (static_cast<int32_t>(now - t->sleep_deadline) >= 0)
+            task_wake(t);
+        t = next;
+    }
+
+    /* Interval timers deliver SIGALRM. The task list is short and the scan
+     * only does work for armed timers, so a per-tick walk is fine. */
+    for (Task* task = s_all_tasks; task; task = task->all_next)
+    {
+        if (task->itimer_next == 0 ||
+            static_cast<int32_t>(now - task->itimer_next) < 0)
+            continue;
+        if (task->itimer_interval != 0)
+            task->itimer_next = now + task->itimer_interval;
+        else
+            task->itimer_next = 0;
+        signal_send_task(task, SIGALRM);
+    }
+
+    /* Preempt only work that was interrupted in ring 3. A task inside a
+     * syscall keeps running: kernel code is not reentrant. */
+    if (!from_user)
+        return;
+    if (s_preempt_countdown > 0)
+        s_preempt_countdown--;
+    if (s_preempt_countdown == 0)
+    {
+        s_preempt_countdown = PREEMPT_TICKS;
+        s_preempt_pending = true;
+    }
+}
+
+bool take_preempt_request()
+{
+    uint32_t flags = arch::irq_save();
+    bool pending = s_preempt_pending;
+    s_preempt_pending = false;
+    arch::irq_restore(flags);
+    return pending;
 }
 
 void task_stop_current()

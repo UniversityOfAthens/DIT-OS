@@ -60,7 +60,13 @@ Verify with `grep` before relying on any API; do not invent one.
 - **Syscalls**: `int 0x80`, number in EAX, args EBX ECX EDX ESI EDI, result in
   EAX (`>= 0` or `-errno`). Numbers live in exactly two places that CI keeps
   in sync: `userland/include/syscall.h` and
-  `kernel/include/syscall/syscall_numbers.hpp`.
+  `kernel/include/syscall/syscall_numbers.hpp`. `SYS_MAX` is 38 (numbers
+  0–37); 31–37 are the time and shared-memory calls.
+- **Shared memory** (`mm/shm.cpp`): 16 keyed segments of up to 64 pages from
+  the user frame pool. `shmat` picks an mmap address, `fork` inherits the
+  attachment table, and shared pages carry `arch::PTE_SHARED` (software PTE
+  bit 9) so fork keeps them writable and shared. Only `shmctl(IPC_RMID)`
+  exists; mode bits are accepted and ignored (no UIDs, `ISSUES.md` I8).
 - **ABI structs are packed and cross-checked**: `fs::dirent` and `fs::stat`
   are `KERNEL_PACKED` with pinned sizes; the userland mirrors assert the same
   layout, and `kernel/syscall/abi_layout.cpp` includes both sides and compares
@@ -75,8 +81,13 @@ Verify with `grep` before relying on any API; do not invent one.
   these flags. ramfs caps runtime files at 64 and total file data at
   128 KiB so `O_CREAT` cannot exhaust the 256 KiB kernel heap.
 - **Blocking**: `sched::sleep_on()` returns `bool`; false means a caught
-  signal is pending and the syscall must return `-EINTR`. There is no
-  preemption: signals act at syscall exit and at IRQ return to ring 3.
+  signal is pending and the syscall must return `-EINTR`. `sched::sleep_ticks`
+  blocks for a number of PIT ticks and returns 0 or `-EINTR`. There is no
+  kernel preemption: signals act at syscall exit and at IRQ return to ring 3.
+- **Preemption**: the PIT IRQ gives each ring-3 task a 5-tick (50 ms) slice.
+  `interrupt_dispatch()` calls `sched::schedule()` on the way back to ring 3
+  when `sched::take_preempt_request()` is set; kernel mode is never
+  preempted.
 - **Disk layout** (sectors): 0 stage1, 2–10 stage2, 11–36 loader, 37+ stripped
   `kernel.img` (`KERNEL_SECTORS` = 320). Owned by `bootloader/Makefile`; keep
   `stage1.asm`, `stage2.asm` and `bootloader/src/common/constants.inc` in

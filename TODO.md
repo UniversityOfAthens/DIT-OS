@@ -27,7 +27,7 @@ Semantic Versioning, interpreted for the pre-1.0 alpha series:
 | M46 pipe heap cap, L24 floppy read retry, L25 TTY line buffer, version accessors | patch | `0.1.1-alpha` | released 2026-12-04 |
 | H20 BIOS geometry probe, L23 SIGCHLD auto-reap + SA_NOCLDWAIT, L22 sessions (setsid/getsid + job-control boundaries), M35 malloc free list, M18 shell read errors, M17 userland errno + execve .bss mapping, M28 1 KiB bounce buffer, M31/L7 ABI layout pins, M47 open access modes, M10 ATA bounds, M7 driver/VMM errno values, M9 vfs_lseek positions | patch | `0.1.2-alpha` | released 2026-12-04 |
 | Shell redirections (`<`, `>`, `>>`) + open `O_CREAT`/`O_EXCL`/`O_TRUNC`/`O_APPEND` + L21 `vfs.cpp` cppcheck | minor | `0.2.0-alpha` | released 2026-12-05 |
-| POSIX timers + shared memory | minor | `0.3.0-alpha` | planned |
+| Timer preemption, POSIX interval timers (`nanosleep`, `setitimer`, `getitimer`), System V shared memory, M19 `_exit` cleanup | minor | `0.3.0-alpha` | unreleased |
 | Stable ABI / breaking disk-format or syscall changes | major | `1.0.0` | future |
 
 Each individual fix also carries its own `**Bump**` row in `ISSUES.md`.
@@ -192,6 +192,7 @@ natural home is with or after the `0.1.0-alpha` usable milestone.
 - [x] `kernel/arch/x86_64/mm/dma.cpp` — Stub
 - [x] `kernel/arch/x86_64/mm/tlb.asm`
 - [x] `kernel/arch/x86_64/mm/mtrr.asm`
+- [x] System V shared memory (`kernel/arch/x86_64/mm/shm.cpp`): keyed segments, fork attachment inheritance, `IPC_RMID`
 - [x] Implement proper VMM with page fault handling (demand paging, copy-on-write, `mm/vmm.cpp`)
 - [ ] Implement proper slab/buddy allocator (kernel heap is first-fit; user frames are a refcounted pool)
 - [ ] Grow the user frame pool: it is 2 MiB below 4 MiB (`VMM_FRAME_START`..`VMM_FRAME_END`), so user
@@ -265,12 +266,12 @@ natural home is with or after the `0.1.0-alpha` usable milestone.
 - [x] Implement execve() (static ELF32, `syscall/sys_execve.cpp`)
 - [x] Implement waitpid() (with `WNOHANG`)
 - [ ] Export Mutex struct to a header
-- [x] Implement signal handling (default actions, cooperative delivery)
+- [x] Signal handling (default actions, delivery on the way back to ring 3)
 - [x] Signal handlers: `sigaction`, `sigprocmask`, `sigpending`, `sigsuspend`, `sigreturn`, SA_RESTART
 - [x] Faults raise real signals (SIGSEGV/SIGILL/SIGFPE/SIGBUS/SIGTRAP)
 - [x] Job control: process groups, stop/continue, `waitpid` WUNTRACED/WCONTINUED, console foreground group, ^C/^Z/^\
 - [x] `SIGCHLD` to the parent, and to init for reparented zombies (M41)
-- [ ] Preemptive scheduling (timer-driven; see `ISSUES.md` I2)
+- [x] Preemptive scheduling: 5-tick (50 ms) slices for ring-3 tasks, kernel mode stays non-preemptible
 - [x] Sessions (`setsid`) and orphaned process groups
 - [x] Reparent children to PID 1 when a task exits (M40)
 - [x] Panic when PID 1 exits instead of idling forever (M36)
@@ -294,6 +295,8 @@ natural home is with or after the `0.1.0-alpha` usable milestone.
 - [x] Implement: stat, fstat
 - [x] Implement: kill (process or group)
 - [x] Implement: pipe, dup, dup2, chdir, getcwd, setpgid, getpgid
+- [x] Implement: nanosleep, setitimer, getitimer (SIGALRM, ITIMER_REAL)
+- [x] Implement: shmget, shmat, shmdt, shmctl(IPC_RMID)
 - [x] Add `copy_from_user` / `copy_to_user` to all syscall handlers
 
 ### Kernel include headers
@@ -329,6 +332,8 @@ All kernel include headers exist (~80 files). See `PROJECT_STRUCTURE.md` for the
 - [x] Add `signal.h` (`sigaction`, masks, `raise`, `pause`)
 - [x] Add an `errno` variable (M17; wrappers still return `-errno`, a `-1`-returning set is full-libc work)
 - [x] Add `sys/stat.h` (`struct stat`, `stat()`/`fstat()`)
+- [x] Add `time.h`, `sys/time.h` (`nanosleep`, `setitimer`, `getitimer`)
+- [x] Add `sys/shm.h` (`shmget`, `shmat`, `shmdt`, `shmctl`)
 - [ ] Add `string.h`, `unistd.h`, `fcntl.h`, `sys/types.h`
 
 ### libc sources

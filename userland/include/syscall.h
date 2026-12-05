@@ -49,6 +49,13 @@
 #define SYS_getcwd 28
 #define SYS_setsid 29
 #define SYS_getsid 30
+#define SYS_nanosleep 31
+#define SYS_setitimer 32
+#define SYS_getitimer 33
+#define SYS_shmget 34
+#define SYS_shmat 35
+#define SYS_shmdt 36
+#define SYS_shmctl 37
 
 #define TTY_IOC_GETMODE 0x5401
 #define TTY_IOC_SETMODE 0x5402

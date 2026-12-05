@@ -47,6 +47,13 @@ extern SyscallResult sys_dup_impl(const SyscallArgs* args);
 extern SyscallResult sys_dup2_impl(const SyscallArgs* args);
 extern SyscallResult sys_chdir_impl(const SyscallArgs* args);
 extern SyscallResult sys_getcwd_impl(const SyscallArgs* args);
+extern SyscallResult sys_nanosleep_impl(const SyscallArgs* args);
+extern SyscallResult sys_setitimer_impl(const SyscallArgs* args);
+extern SyscallResult sys_getitimer_impl(const SyscallArgs* args);
+extern SyscallResult sys_shmget_impl(const SyscallArgs* args);
+extern SyscallResult sys_shmat_impl(const SyscallArgs* args);
+extern SyscallResult sys_shmdt_impl(const SyscallArgs* args);
+extern SyscallResult sys_shmctl_impl(const SyscallArgs* args);
 
 void init()
 {
@@ -82,6 +89,13 @@ void init()
     syscall_set_handler(SYS_dup2, sys_dup2_impl);
     syscall_set_handler(SYS_chdir, sys_chdir_impl);
     syscall_set_handler(SYS_getcwd, sys_getcwd_impl);
+    syscall_set_handler(SYS_nanosleep, sys_nanosleep_impl);
+    syscall_set_handler(SYS_setitimer, sys_setitimer_impl);
+    syscall_set_handler(SYS_getitimer, sys_getitimer_impl);
+    syscall_set_handler(SYS_shmget, sys_shmget_impl);
+    syscall_set_handler(SYS_shmat, sys_shmat_impl);
+    syscall_set_handler(SYS_shmdt, sys_shmdt_impl);
+    syscall_set_handler(SYS_shmctl, sys_shmctl_impl);
     /* SYS_sigreturn is handled in syscall_entry(): it rewrites the frame. */
 }
 

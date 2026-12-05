@@ -4,6 +4,7 @@
 
 #include "arch/x86_64/idt.hpp"
 #include "arch/x86_64/pic.hpp"
+#include "sched/sched.hpp"
 #include "sched/signal.hpp"
 #include <stdint.h>
 
@@ -71,11 +72,18 @@ extern "C" void interrupt_dispatch(uint32_t vector, uint32_t error_code,
         pic_eoi(irq);
     }
     interrupt_handler(vector, error_code, regs);
-    /* There is no preemption, so returning to ring 3 from an IRQ or fault is
-     * the only chance to act on a signal raised meanwhile (^C on a task
-     * spinning in user mode, or the fault's own signal). */
     if ((regs[FRAME_CS] & 3u) != 0)
+    {
+        /* Act on a signal raised meanwhile (^C on a task spinning in user
+         * mode, or the fault's own signal) before giving up the CPU. */
         (void)sched::signal_handle_pending(regs);
+        /* Timer-driven preemption. Switching here is safe: the interrupted
+         * user context is on the task's kernel stack, and switch_to() saves
+         * the C callee-saved state. Kernel code is never preempted because
+         * this branch only runs on the way back to ring 3. */
+        if (sched::take_preempt_request())
+            sched::schedule();
+    }
 }
 
 } // namespace arch

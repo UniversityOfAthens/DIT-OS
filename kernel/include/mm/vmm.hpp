@@ -87,6 +87,18 @@ uint32_t vmm_map_user_page(uint32_t directory, uint32_t vaddr);
  *  resulting break, or 0 if the request is not allowed. */
 uint32_t vmm_brk(uint32_t directory, uint32_t addr);
 
+/** Allocate one zeroed frame from the user frame pool (refcount 1), or 0 when
+ *  the pool is exhausted. Used by shared-memory segments. */
+uint32_t vmm_alloc_frame();
+
+/** Drop a reference to a frame returned by vmm_alloc_frame(). */
+void vmm_free_frame(uint32_t paddr);
+
+/** Map the shared frame @paddr at page-aligned @vaddr in @directory as a
+ *  writable user page marked PTE_SHARED, taking a reference. The page must
+ *  not be mapped yet. Returns 0, -ESRCH (unknown space) or -EINVAL. */
+int vmm_map_shared_page(uint32_t directory, uint32_t vaddr, uint32_t paddr);
+
 /** mmap() an anonymous region of @length bytes; returns its address or 0. */
 uint32_t vmm_mmap(uint32_t directory, uint32_t length);
 
