@@ -1016,7 +1016,7 @@ static void test_sec_time(void)
     int r = nanosleep((const struct timespec*)0x1000, 0);
     check_value(r == -EFAULT, r, "security: nanosleep rejects a bad pointer");
 
-    struct timespec bad = {0, 1000000000};
+    struct timespec bad = { 0, 1000000000 };
     r = nanosleep(&bad, 0);
     check_value(r == -EINVAL, r, "security: nanosleep rejects tv_nsec >= 1e9");
     bad.tv_sec = -1;
@@ -1030,7 +1030,8 @@ static void test_sec_time(void)
     it.it_value.tv_sec = 0;
     it.it_value.tv_usec = 0;
     r = setitimer(2, &it, 0);
-    check_value(r == -EINVAL, r, "security: setitimer rejects an unknown timer");
+    check_value(r == -EINVAL, r,
+                "security: setitimer rejects an unknown timer");
     r = setitimer(ITIMER_REAL, (const struct itimerval*)0x1000, 0);
     check_value(r == -EFAULT, r, "security: setitimer rejects a bad pointer");
     it.it_value.tv_usec = 1000000;
