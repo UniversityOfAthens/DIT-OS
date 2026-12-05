@@ -54,6 +54,8 @@ extern SyscallResult sys_shmget_impl(const SyscallArgs* args);
 extern SyscallResult sys_shmat_impl(const SyscallArgs* args);
 extern SyscallResult sys_shmdt_impl(const SyscallArgs* args);
 extern SyscallResult sys_shmctl_impl(const SyscallArgs* args);
+extern SyscallResult sys_mkdir_impl(const SyscallArgs* args);
+extern SyscallResult sys_unlink_impl(const SyscallArgs* args);
 
 void init()
 {
@@ -96,6 +98,8 @@ void init()
     syscall_set_handler(SYS_shmat, sys_shmat_impl);
     syscall_set_handler(SYS_shmdt, sys_shmdt_impl);
     syscall_set_handler(SYS_shmctl, sys_shmctl_impl);
+    syscall_set_handler(SYS_mkdir, sys_mkdir_impl);
+    syscall_set_handler(SYS_unlink, sys_unlink_impl);
     /* SYS_sigreturn is handled in syscall_entry(): it rewrites the frame. */
 }
 

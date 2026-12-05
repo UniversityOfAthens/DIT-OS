@@ -53,7 +53,10 @@ enum SyscallNumber : uint32_t
     SYS_shmdt = 36,
     SYS_shmctl = 37,
 
-    SYS_MAX = 38
+    SYS_mkdir = 38,
+    SYS_unlink = 39,
+
+    SYS_MAX = 40
 };
 
 } // namespace syscall

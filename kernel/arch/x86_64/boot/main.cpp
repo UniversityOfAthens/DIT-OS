@@ -134,9 +134,11 @@ void seed_file(const char* name, const void* data, uint32_t size);
 #include "sched/wait.hpp"
 
 extern "C" uint32_t kernel_stack_top[];
-/* Second user program, published into the root filesystem for execve(). */
+/* Userland ELF images, published into the root filesystem for execve(). */
 extern "C" const uint8_t exec_image_start[];
 extern "C" const uint8_t exec_image_end[];
+extern "C" const uint8_t utils_image_start[];
+extern "C" const uint8_t utils_image_end[];
 
 /* Print to both VGA and serial (so -display none -serial mon:stdio shows full
  * boot) */
@@ -220,9 +222,13 @@ extern "C" void kernel_main()
     sched::sched_init();
     dev::serial_puts("\r\n[main] before ramfs::init\r\n");
     ramfs::init();
-    /* Publish the second user program so execve() has something to load. */
+    /* Publish the exec test target and the utility multicall binary so
+     * execve() has something to load. */
     ramfs::seed_file("greeter", exec_image_start,
                      static_cast<uint32_t>(exec_image_end - exec_image_start));
+    ramfs::seed_file(
+        "utils", utils_image_start,
+        static_cast<uint32_t>(utils_image_end - utils_image_start));
     dev::serial_puts("\r\n[main] ramfs::init done\r\n");
     dev::serial_puts("\r\n[main] enabling interrupts\r\n");
     __asm__ volatile("sti");

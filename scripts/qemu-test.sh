@@ -208,6 +208,29 @@ main() {
     run_expect 'nosuch\r' '^nosuch: command not found$'
     pass
 
+    STEP="utilities (multicall binary)"
+    # A bare applet name is exec'd as /utils with the same argv, so argv[0]
+    # selects the applet. wc also proves pipes feed a real program.
+    run_expect 'mkdir /qemu-dir\r' 'user@dit'
+    run_expect 'mkdir /qemu-dir\r' '^mkdir: /qemu-dir: File exists$'
+    run_expect 'touch /qemu-dir/f\r' 'user@dit'
+    run_expect 'echo utils-ok > /qemu-dir/f\r' 'user@dit'
+    run_expect 'wc /qemu-dir/f\r' '^1 1 10 /qemu-dir/f$'
+    run_expect 'touch /qemu-dir/f\r' 'user@dit'
+    run_expect 'wc /qemu-dir/f\r' '^1 1 10 /qemu-dir/f$'
+    run_expect 'utils wc /hello.txt\r' '^1 4 25 /hello.txt$'
+    run_expect 'cat /qemu-dir/f | wc\r' '^1 1 10$'
+    run_expect 'cp /hello.txt /qemu-dir/copy\r' 'user@dit'
+    run_expect 'cat /qemu-dir/copy\r' "^$HELLO_TEXT\$"
+    run_expect 'head -n 1 /qemu-dir/copy\r' "^$HELLO_TEXT\$"
+    run_expect 'rm /qemu-dir/copy\r' 'user@dit'
+    run_expect 'cat /qemu-dir/copy\r' '^cat: cannot open file$'
+    run_expect 'rm /qemu-dir\r' '^rm: /qemu-dir: Is a directory$'
+    run_expect 'true\r' 'user@dit'
+    run_expect 'false\r' 'user@dit'
+    run_expect 'sleep 0\r' 'user@dit'
+    pass
+
     STEP="pipeline (pipe + dup2)"
     run_expect 'cat hello.txt | greeter read\r' "^greeter got: $HELLO_TEXT\$"
     pass

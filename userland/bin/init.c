@@ -206,6 +206,32 @@ static void test_stat(void)
     check_value(r == -EBADF, r, "fstat of a closed fd is -EBADF");
 }
 
+/* The multicall utility binary must be in ramfs: the shell falls back to it
+ * for every applet name, and seed_file() silently drops an oversized image. */
+static void test_utils_image(void)
+{
+    struct stat st = { 0 };
+    int r = stat("/utils", &st);
+    check_value(r == 0, r, "the utility binary is seeded");
+    if (r != 0)
+        return;
+    check(S_ISREG(st.st_mode), "/utils is a regular file");
+    check(st.st_size > 0 && st.st_size <= 64 * 1024,
+          "the utility image fits the ramfs file cap");
+
+    int fd = open("/utils", O_RDONLY);
+    check_value(fd >= 0, fd, "open /utils");
+    if (fd < 0)
+        return;
+    unsigned char magic[4] = { 0 };
+    int n = read(fd, magic, sizeof(magic));
+    check_value(n == 4, n, "read the /utils ELF header");
+    check(magic[0] == 0x7f && magic[1] == 'E' && magic[2] == 'L' &&
+              magic[3] == 'F',
+          "/utils is an ELF image");
+    close(fd);
+}
+
 /* Default actions: SIGKILL/SIGTERM terminate and ignored signals do
  * nothing. init (PID 1) cannot be stopped or killed. */
 static void test_kill(void)
@@ -1839,6 +1865,115 @@ static void test_open_create(void)
         printf("[selftest] open create/truncate/append: ok\n");
 }
 
+/* mkdir()/unlink() are the first calls that mutate the directory tree.
+ * Directories are never freed (no rmdir yet), so this test creates a fixed
+ * small number and leaves them in place. */
+static void test_mkdir_unlink(void)
+{
+    int before = failures;
+
+    int r = mkdir("/selfdir", 0755);
+    check_value(r == 0, r, "mkdir creates a directory");
+    struct stat st = { 0 };
+    r = stat("/selfdir", &st);
+    check_value(r == 0, r, "stat of a created directory");
+    check(S_ISDIR(st.st_mode), "the created entry is a directory");
+    check((st.st_mode & 0777) == 0755, "mkdir applies permission bits");
+
+    r = mkdir("/selfdir", 0700);
+    check_value(r == -EEXIST, r, "mkdir on an existing entry is -EEXIST");
+
+    int fd = open("/selfdir/file", O_WRONLY | O_CREAT | O_TRUNC);
+    check_value(fd >= 0, fd, "O_CREAT inside a created directory");
+    if (fd >= 0)
+    {
+        int w = write(fd, "x", 1);
+        check_value(w == 1, w, "write inside a created directory");
+        close(fd);
+    }
+
+    r = unlink("/selfdir/file");
+    check_value(r == 0, r, "unlink removes a file");
+    r = stat("/selfdir/file", &st);
+    check_value(r == -ENOENT, r, "stat after unlink is -ENOENT");
+    r = unlink("/selfdir/file");
+    check_value(r == -ENOENT, r, "unlink of a missing file is -ENOENT");
+
+    r = unlink("/selfdir");
+    check_value(r == -EISDIR, r, "unlink of a directory is -EISDIR");
+    /* path_normalize() strips a trailing slash before the VFS sees it, so
+     * this names the directory; the VFS check still covers direct callers. */
+    r = unlink("/selfdir/");
+    check_value(r == -EISDIR, r,
+                "unlink of a directory with a slash is -EISDIR");
+    r = mkdir("/selfdir/", 0755);
+    check_value(r == -EEXIST, r, "mkdir of an existing dir with a slash");
+    r = mkdir("/", 0755);
+    check_value(r == -EINVAL, r, "mkdir of the root is -EINVAL");
+    r = mkdir("/no-such-dir/child", 0755);
+    check_value(r == -ENOENT, r, "mkdir with a missing parent is -ENOENT");
+    r = mkdir("/hello.txt/child", 0755);
+    check_value(r == -ENOTDIR, r, "mkdir below a file is -ENOTDIR");
+
+    /* The caller's mode cannot change the file type, and only permission
+     * bits are stored. */
+    r = mkdir("/mode-dir", 0xFFFFFFFFu);
+    check_value(r == 0, r, "mkdir accepts a full 32-bit mode");
+    if (r == 0)
+    {
+        struct stat md = { 0 };
+        r = stat("/mode-dir", &md);
+        check_value(r == 0, r, "stat of the mode-test directory");
+        check(S_ISDIR(md.st_mode), "mkdir mode cannot change the file type");
+        check((md.st_mode & 0777) == 0777, "mkdir masks to permission bits");
+    }
+
+    if (failures == before)
+        printf("[selftest] mkdir/unlink: ok\n");
+}
+
+/* Negative probes for the two new path syscalls: user pointers, wrapping
+ * pointers, over-long paths and the "."/".." final components. */
+static void test_sec_fs_mutation(void)
+{
+    int r = mkdir((const char*)0x00100000, 0755);
+    check_value(r == -EFAULT, r, "security: mkdir path in kernel memory");
+    r = unlink((const char*)0x00100000);
+    check_value(r == -EFAULT, r, "security: unlink path in kernel memory");
+    r = mkdir((const char*)0xFFFFFFF0u, 0755);
+    check_value(r == -EFAULT, r, "security: mkdir wrapping path pointer");
+    r = unlink((const char*)0xFFFFFFF0u);
+    check_value(r == -EFAULT, r, "security: unlink wrapping path pointer");
+    r = mkdir((const char*)0, 0755);
+    check_value(r == -EFAULT, r, "security: mkdir NULL path");
+    r = unlink((const char*)0);
+    check_value(r == -EFAULT, r, "security: unlink NULL path");
+    r = unlink("/");
+    check_value(r == -EINVAL, r, "security: unlink of the root is -EINVAL");
+
+    static char long_path[300];
+    for (int i = 0; i < (int)sizeof(long_path) - 1; i++)
+        long_path[i] = (i % 2) ? '/' : 'a';
+    long_path[sizeof(long_path) - 1] = '\0';
+    r = mkdir(long_path, 0755);
+    check_value(r == -ENAMETOOLONG, r, "security: over-long mkdir path");
+    r = unlink(long_path);
+    check_value(r == -ENAMETOOLONG, r, "security: over-long unlink path");
+
+    /* "." and ".." normalise to the working directory (the root here), which
+     * unlink refuses as the root and mkdir refuses as a non-plain name. */
+    r = unlink(".");
+    check_value(r == -EINVAL, r,
+                "security: unlink of . at the root is -EINVAL");
+    r = unlink("..");
+    check_value(r == -EINVAL, r,
+                "security: unlink of .. at the root is -EINVAL");
+    r = mkdir(".", 0755);
+    check_value(r == -EINVAL, r, "security: mkdir of . is -EINVAL");
+    r = mkdir("..", 0755);
+    check_value(r == -EINVAL, r, "security: mkdir of .. is -EINVAL");
+}
+
 /* close() must release the file, not just the slot (the slot was cleared
  * before the file was released, leaking it). The kernel heap is 256 KiB,
  * so a leak runs these loops out of memory. */
@@ -2477,6 +2612,7 @@ int main(int argc, char** argv)
     test_fork();
     test_execve();
     test_stat();
+    test_utils_image();
     test_kill();
     test_fault_signal();
     test_orphan_reparent();
@@ -2514,6 +2650,8 @@ int main(int argc, char** argv)
     test_dup();
     test_open_flags();
     test_open_create();
+    test_mkdir_unlink();
+    test_sec_fs_mutation();
     test_fd_leaks();
     test_cwd();
     test_tty_job_control();

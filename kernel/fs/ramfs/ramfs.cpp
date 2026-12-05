@@ -53,12 +53,18 @@ static uint32_t s_max_file_cap = 64 * 1024; /* simple cap for now */
  * creating files in a loop. */
 constexpr uint32_t MAX_RAMFS_FILES = 64;
 
+/* Directories allocate an inode plus an entry just like files, and unlink
+ * never returns them to the heap. Cap runtime directories too, so a mkdir
+ * loop cannot exhaust the 256 KiB kernel heap. */
+constexpr uint32_t MAX_RAMFS_DIRS = 32;
+
 /* File data shares the 256 KiB kernel heap with everything else. Keep the
  * total ramfs allocation at half of it so a user cannot starve the kernel
  * by writing large files (the per-file cap alone allows 64 * 64 KiB). */
 constexpr uint32_t MAX_RAMFS_DATA = 128 * 1024;
 
 static uint32_t s_file_count = 0;
+static uint32_t s_dir_count = 0;
 static uint32_t s_data_bytes = 0;
 
 static int kstrcmp(const char* a, const char* b)
@@ -164,7 +170,6 @@ static int inode_create(fs::inode* dir, fs::dentry* target, int mode)
 
 static int inode_mkdir(fs::inode* dir, fs::dentry* target, int mode)
 {
-    (void)mode; /* currently create mkdir without special permissions */
     if (!dir || !target)
         return -EINVAL;
     if ((dir->i_mode & S_IFMT) != S_IFDIR)
@@ -180,9 +185,16 @@ static int inode_mkdir(fs::inode* dir, fs::dentry* target, int mode)
             return -EEXIST;
     }
 
+    if (s_dir_count >= MAX_RAMFS_DIRS)
+        return -ENOSPC;
+
     fs::inode* ino = inode_create_dir(dir->i_sb);
     if (!ino)
         return -ENOMEM;
+    /* The caller controls only the permission bits: the type is always a
+     * directory, never whatever S_IFMT value the mode argument carried. */
+    ino->i_mode = S_IFDIR |
+                  (static_cast<uint32_t>(mode) & (S_IRWXU | S_IRWXG | S_IRWXO));
     ino->i_ops = &s_inode_ops;
     ino->i_file_ops = &s_file_ops;
 
@@ -202,6 +214,7 @@ static int inode_mkdir(fs::inode* dir, fs::dentry* target, int mode)
     ne->ino = ino;
     ne->next = d->entries;
     d->entries = ne;
+    s_dir_count++;
 
     target->d_inode = ino;
     return 0;
@@ -213,6 +226,8 @@ static int inode_unlink(fs::inode* dir, fs::dentry* target)
         return -EINVAL;
     if ((dir->i_mode & S_IFMT) != S_IFDIR)
         return -ENOTDIR;
+    if (kstrcmp(target->d_name, ".") == 0 || kstrcmp(target->d_name, "..") == 0)
+        return -EINVAL;
 
     ramfs_dir* d = (ramfs_dir*)dir->i_private;
     if (!d)
@@ -224,6 +239,8 @@ static int inode_unlink(fs::inode* dir, fs::dentry* target)
         ramfs_entry* e = *pp;
         if (kstrcmp(e->name, target->d_name) == 0)
         {
+            if ((e->ino->i_mode & S_IFMT) == S_IFDIR)
+                return -EISDIR;
             *pp = e->next;
             /* We intentionally do not free the inode/file data in this minimal
              * implementation. */

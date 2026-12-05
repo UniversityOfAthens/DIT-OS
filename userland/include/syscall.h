@@ -56,6 +56,8 @@
 #define SYS_shmat 35
 #define SYS_shmdt 36
 #define SYS_shmctl 37
+#define SYS_mkdir 38
+#define SYS_unlink 39
 
 #define TTY_IOC_GETMODE 0x5401
 #define TTY_IOC_SETMODE 0x5402
@@ -159,6 +161,18 @@ static inline int open(const char* path, int flags)
 static inline int close(int fd)
 {
     return dit_syscall(SYS_close, (unsigned int)fd, 0, 0, 0, 0);
+}
+
+/* Create a directory; @mode may carry permission bits (kernel masks 0777). */
+static inline int mkdir(const char* path, unsigned mode)
+{
+    return dit_syscall(SYS_mkdir, (unsigned int)path, mode, 0, 0, 0);
+}
+
+/* Remove a non-directory entry. Directories are -EISDIR. */
+static inline int unlink(const char* path)
+{
+    return dit_syscall(SYS_unlink, (unsigned int)path, 0, 0, 0, 0);
 }
 
 static inline int getdents(int fd, void* buf, unsigned count)

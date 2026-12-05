@@ -194,7 +194,12 @@ inode* vfs_path_lookup(const char* path, dentry** out_dentry)
     return traverse_path(path, out_dentry);
 }
 
-int vfs_create(const char* path, int mode)
+/* Split an absolute path into its parent directory and final component.
+ * The path must not be "/" or end in '/', and the final component must be a
+ * plain name: create/mkdir/unlink all reject "." and "..". @name points into
+ * @path and is only valid while @path is. Returns 0 or -errno. */
+static int split_parent(const char* path, char* parent, uint32_t cap,
+                        const char** name)
 {
     if (!path || path[0] != '/')
         return -EINVAL;
@@ -217,24 +222,39 @@ int vfs_create(const char* path, int mode)
     if (slash == 0)
         return -EINVAL;
 
-    const char* name = path + slash;
-    if (kstrcmp(name, ".") == 0 || kstrcmp(name, "..") == 0)
+    const char* base = path + slash;
+    if (kstrcmp(base, ".") == 0 || kstrcmp(base, "..") == 0)
         return -EINVAL;
 
     /* The parent path keeps its leading slash and drops the final
      * component; "/foo" has the parent "/". */
-    char parent[sizeof(dentry::d_name)];
     uint32_t plen = 0;
     if (slash == 1)
     {
+        if (cap < 2)
+            return -ENAMETOOLONG;
         parent[plen++] = '/';
     }
     else
     {
+        if (slash > cap)
+            return -ENAMETOOLONG;
         for (uint32_t i = 0; i + 1 < slash; i++)
             parent[plen++] = path[i];
     }
     parent[plen] = '\0';
+    *name = base;
+    return 0;
+}
+
+/* Shared body of create and mkdir: both differ only in the inode op. */
+static int create_entry(const char* path, int mode, bool directory)
+{
+    char parent[sizeof(dentry::d_name)];
+    const char* name = nullptr;
+    int rc = split_parent(path, parent, sizeof(parent), &name);
+    if (rc < 0)
+        return rc;
 
     dentry* pd = nullptr;
     inode* pino = vfs_path_lookup(parent, &pd);
@@ -245,7 +265,7 @@ int vfs_create(const char* path, int mode)
         dentry_put(pd);
         return -ENOTDIR;
     }
-    if (!pino->i_ops || !pino->i_ops->create)
+    if (!pino->i_ops || !(directory ? pino->i_ops->mkdir : pino->i_ops->create))
     {
         dentry_put(pd);
         return -EINVAL;
@@ -265,9 +285,66 @@ int vfs_create(const char* path, int mode)
     }
     target->d_name[n] = '\0';
 
-    int rc = pino->i_ops->create(pino, target, mode);
+    rc = directory ? pino->i_ops->mkdir(pino, target, mode) :
+                     pino->i_ops->create(pino, target, mode);
     dentry_put(target);
     dentry_put(pd);
+    return rc;
+}
+
+int vfs_create(const char* path, int mode)
+{
+    return create_entry(path, mode, false);
+}
+
+int vfs_mkdir(const char* path, int mode)
+{
+    return create_entry(path, mode, true);
+}
+
+int vfs_unlink(const char* path)
+{
+    if (!path || path[0] != '/')
+        return -EINVAL;
+
+    uint32_t len = 0;
+    while (path[len])
+    {
+        if (len == sizeof(dentry::d_name) - 1)
+            return -ENAMETOOLONG;
+        len++;
+    }
+    /* A trailing slash names a directory; without this check lookup() would
+     * drop it silently and unlink the file or directory it names. */
+    if (len == 0 || path[len - 1] == '/')
+        return -EINVAL;
+
+    dentry* d = nullptr;
+    inode* ino = vfs_path_lookup(path, &d);
+    if (!ino || !d)
+        return -ENOENT;
+    if ((ino->i_mode & S_IFMT) == S_IFDIR)
+    {
+        dentry_put(d);
+        return -EISDIR;
+    }
+
+    dentry* parent = d->d_parent;
+    if (!parent || !parent->d_inode)
+    {
+        dentry_put(d);
+        return -EINVAL;
+    }
+    inode* pino = parent->d_inode;
+    if ((pino->i_mode & S_IFMT) != S_IFDIR || !pino->i_ops ||
+        !pino->i_ops->unlink)
+    {
+        dentry_put(d);
+        return -EINVAL;
+    }
+
+    int rc = pino->i_ops->unlink(pino, d);
+    dentry_put(d);
     return rc;
 }
 

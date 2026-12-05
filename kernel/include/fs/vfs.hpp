@@ -21,6 +21,10 @@ struct dirent;
 file* vfs_open(const char* path, int flags);
 /** Create a regular file at @path; return 0 or negative errno */
 int vfs_create(const char* path, int mode);
+/** Create a directory at @path; return 0 or negative errno */
+int vfs_mkdir(const char* path, int mode);
+/** Remove the non-directory entry at @path; return 0 or negative errno */
+int vfs_unlink(const char* path);
 /** Close and release file */
 void vfs_close(file* f);
 /** Read from file; return bytes read or negative errno */

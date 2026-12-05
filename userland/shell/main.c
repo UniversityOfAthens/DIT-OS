@@ -30,9 +30,12 @@ static char g_host[MAX_VAR] = "dit";
 static char g_ps1[MAX_VAR] = "\\u@\\h:\\w\\$ ";
 
 /* Builtins offered by tab completion (keep in sync with run_builtin and
- * run_child_builtin). */
+ * run_child_builtin). The utility names are applets in /utils; the shell
+ * execs that file when a bare name has no program of its own. */
 static const char* const s_commands[] = {
-    "cat", "cd", "echo", "exit", "export", "bg", "fg", "jobs", "ls", "pwd", 0,
+    "bg",    "cat",   "cd",    "echo", "exit",  "export", "cp",
+    "false", "fg",    "head",  "jobs", "ls",    "mkdir",  "pwd",
+    "rm",    "sleep", "touch", "true", "utils", "wc",     0,
 };
 
 static void poweroff_qemu(void)
@@ -835,6 +838,20 @@ static void set_disposition(int sig, sighandler_t handler, unsigned flags)
     (void)sigaction(sig, &act, 0);
 }
 
+/* Applets provided by /utils (keep in sync with userland/bin/utils.c). A
+ * bare name with no root program of its own is dispatched here. */
+static int is_applet(const char* name)
+{
+    static const char* const applets[] = {
+        "cat", "cp",    "echo",  "false", "head", "mkdir",
+        "rm",  "sleep", "touch", "true",  "wc",   0,
+    };
+    for (int i = 0; applets[i]; i++)
+        if (str_eq(name, applets[i]))
+            return 1;
+    return 0;
+}
+
 /* In the child of a pipeline stage: join the job's group, wire stdin and
  * stdout (pipeline ends or redirections), then run the builtin or program.
  * Never returns. */
@@ -910,7 +927,11 @@ static void exec_stage(struct pipeline* pl, int stage, int pgid, int in_fd,
     path[n] = '\0';
 
     char* envp[] = { 0 };
-    (void)execve(path, argv, envp);
+    int r = execve(path, argv, envp);
+    /* No program of its own: the multicall binary picks the applet from
+     * argv[0] (cat/echo are child builtins, so they rarely reach here). */
+    if (r == -ENOENT && !has_slash && is_applet(name))
+        (void)execve("/utils", argv, envp);
     printf("%s: command not found\r\n", name);
     exit(EXIT_NOT_FOUND);
 }

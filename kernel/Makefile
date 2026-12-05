@@ -53,6 +53,7 @@ CPP_SOURCES = $(BOOT_DIR)/init.cpp $(BOOT_DIR)/main.cpp \
 	$(SYSCALL_DIR)/sys_pipe.cpp $(SYSCALL_DIR)/sys_cwd.cpp $(SYSCALL_DIR)/path.cpp \
 	$(SYSCALL_DIR)/sys_waitpid.cpp $(SYSCALL_DIR)/sys_execve.cpp $(SYSCALL_DIR)/sys_mem.cpp \
 	$(SYSCALL_DIR)/sys_time.cpp $(SYSCALL_DIR)/sys_shm.cpp \
+	$(SYSCALL_DIR)/sys_fs.cpp \
 	$(SYSCALL_DIR)/sys_ioctl.cpp $(SYSCALL_DIR)/tty.cpp \
 	$(SYSCALL_DIR)/syscall_wrappers.cpp $(SYSCALL_DIR)/abi_layout.cpp \
 	$(FS_DIR)/vfs.cpp $(FS_DIR)/pipe.cpp $(FS_DIR)/ramfs/ramfs.cpp $(FS_DIR)/ramfs/inode.cpp \
@@ -76,10 +77,12 @@ ASM_OBJECTS = $(addprefix $(OBJDIR)/,$(patsubst %.asm,%.asm.o,$(ASM_SOURCES)))
 CPP_OBJECTS = $(addprefix $(OBJDIR)/,$(patsubst %.cpp,%.o,$(CPP_SOURCES)))
 USER_IMAGE = ../userland/build/init.bin
 EXEC_IMAGE = ../userland/build/greeter.elf
+UTILS_IMAGE = ../userland/build/utils.elf
 USERLAND_SOURCES = \
 	../userland/crt0.asm \
 	../userland/bin/init.c \
 	../userland/bin/greeter.c \
+	../userland/bin/utils.c \
 	../userland/shell/main.c \
 	../userland/shell/readline.c \
 	../userland/shell/readline.h \
@@ -87,7 +90,10 @@ USERLAND_SOURCES = \
 	../userland/libc/include/errno.h \
 	../userland/libc/include/stdio.h \
 	../userland/libc/include/stdlib.h \
+	../userland/libc/include/string.h \
+	../userland/libc/include/unistd.h \
 	../userland/libc/include/sys/stat.h \
+	../userland/libc/include/sys/types.h \
 	../userland/libc/src/stdlib/malloc.c \
 	../userland/libc/src/stdlib/exit.c \
 	../userland/libc/src/stdlib/errno.c \
@@ -116,7 +122,7 @@ C_FLAGS += -I../userland/include -I../userland/libc/include
 all: $(KERNEL_OUT)
 
 # Build kernel
-$(KERNEL_OUT): $(USER_IMAGE) $(EXEC_IMAGE) $(ASM_OBJECTS) $(CPP_OBJECTS)
+$(KERNEL_OUT): $(USER_IMAGE) $(EXEC_IMAGE) $(UTILS_IMAGE) $(ASM_OBJECTS) $(CPP_OBJECTS)
 	@mkdir -p $(BUILD_DIR)
 	@echo "Linking kernel..."
 	$(LD) -m elf_i386 -T $(BOOT_DIR)/linker.ld -z noexecstack -o $@ $(ASM_OBJECTS) $(CPP_OBJECTS)
@@ -124,13 +130,13 @@ $(KERNEL_OUT): $(USER_IMAGE) $(EXEC_IMAGE) $(ASM_OBJECTS) $(CPP_OBJECTS)
 
 # The two images come out of one userland build. Chaining them keeps a parallel
 # kernel build from starting two userland builds over the same output files.
-$(EXEC_IMAGE): $(USER_IMAGE)
+$(EXEC_IMAGE) $(UTILS_IMAGE): $(USER_IMAGE)
 
 $(USER_IMAGE): $(USERLAND_SOURCES) ../userland/Makefile ../userland/linker.ld
 	$(MAKE) -C ../userland
 
 # Assemble .asm files (obj dir avoids circular dependency)
-$(OBJDIR)/$(BOOT_DIR)/user_image.asm.o: $(USER_IMAGE) $(EXEC_IMAGE)
+$(OBJDIR)/$(BOOT_DIR)/user_image.asm.o: $(USER_IMAGE) $(EXEC_IMAGE) $(UTILS_IMAGE)
 
 $(OBJDIR)/%.asm.o: %.asm Makefile
 	@mkdir -p $(dir $@)
