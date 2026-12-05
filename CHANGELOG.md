@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0-alpha] - 2026-12-05
+
+**Version bump:** minor — ring-3 tasks are now preempted by the timer, POSIX
+interval timers and System V shared memory are implemented, and the M19
+`_exit` coupling was removed.
+
+### Added
+
+- Timer-driven preemption for user tasks: the PIT IRQ gives each ring-3 task
+  a 5-tick (50 ms) slice, and `interrupt_dispatch()` calls the scheduler on
+  the way back to ring 3 when the slice expires. Kernel mode (syscalls,
+  faults, IRQ handlers) is never preempted, so the kernel still needs no
+  spinlocks.
+- `nanosleep()` and `setitimer()`/`getitimer()` for `ITIMER_REAL`, backed by
+  a tick deadline on each task. A blocked sleeper is woken by the timer or by
+  a signal, and expiry of the interval timer sends `SIGALRM`. Both 32-bit
+  `struct timespec`/`timeval` conversions saturate instead of wrapping and
+  avoid pulling in `libgcc` for 64-bit division.
+- System V shared memory: `shmget()` (private and keyed segments,
+  `IPC_CREAT`/`IPC_EXCL`), `shmat()`/`shmdt()`, and `shmctl(IPC_RMID)`.
+  Segments live in a fixed table, are backed by frames from the user frame
+  pool, and are mapped into the mmap region with the new software PTE bit
+  `PTE_SHARED`, so `fork()` keeps them writable and shared and inherits the
+  attachment records. Segments removed with `IPC_RMID` stay usable until the
+  last attachment detaches.
+- Userland `time.h`, `sys/time.h` and `sys/shm.h`, plus `SYS_nanosleep`
+  (31), `SYS_setitimer` (32), `SYS_getitimer` (33), `SYS_shmget` (34),
+  `SYS_shmat` (35), `SYS_shmdt` (36) and `SYS_shmctl` (37). The time ABI
+  structures are pinned in `kernel/syscall/abi_layout.cpp`.
+- Self-tests for `nanosleep`, one-shot and repeating interval timers,
+  shared-memory visibility across `fork`/`shmdt`/`IPC_RMID`, preemption of
+  two CPU-bound children, and `test_sec_time`/`test_sec_shm` negative
+  probes.
+
+### Fixed
+
+- M19: `_exit()` issues `SYS_exit` directly instead of calling the inline
+  `exit()` wrapper, so it no longer depends on `syscall.h`'s definition.
+
 ## [0.2.0-alpha] - 2026-12-05
 
 **Version bump:** minor — shell redirection (`<`, `>`, `>>`) and the

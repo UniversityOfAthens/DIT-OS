@@ -52,6 +52,7 @@ CPP_SOURCES = $(BOOT_DIR)/init.cpp $(BOOT_DIR)/main.cpp \
 	$(SYSCALL_DIR)/sys_kill.cpp $(SYSCALL_DIR)/sys_signal.cpp $(SYSCALL_DIR)/sys_proc.cpp \
 	$(SYSCALL_DIR)/sys_pipe.cpp $(SYSCALL_DIR)/sys_cwd.cpp $(SYSCALL_DIR)/path.cpp \
 	$(SYSCALL_DIR)/sys_waitpid.cpp $(SYSCALL_DIR)/sys_execve.cpp $(SYSCALL_DIR)/sys_mem.cpp \
+	$(SYSCALL_DIR)/sys_time.cpp $(SYSCALL_DIR)/sys_shm.cpp \
 	$(SYSCALL_DIR)/sys_ioctl.cpp $(SYSCALL_DIR)/tty.cpp \
 	$(SYSCALL_DIR)/syscall_wrappers.cpp $(SYSCALL_DIR)/abi_layout.cpp \
 	$(FS_DIR)/vfs.cpp $(FS_DIR)/pipe.cpp $(FS_DIR)/ramfs/ramfs.cpp $(FS_DIR)/ramfs/inode.cpp \
@@ -62,7 +63,8 @@ CPP_SOURCES = $(BOOT_DIR)/init.cpp $(BOOT_DIR)/main.cpp \
 	$(CPU_DIR)/msr.cpp $(CPU_DIR)/cpuid.cpp $(CPU_DIR)/control.cpp \
 	$(CPU_DIR)/apic.cpp $(CPU_DIR)/lapic.cpp $(CPU_DIR)/ioapic.cpp $(CPU_DIR)/smp.cpp \
 	$(CPU_DIR)/mtrr.cpp $(CPU_DIR)/pat.cpp $(CPU_DIR)/cpufeatures.cpp $(CPU_DIR)/arch.cpp \
-	$(MM_DIR)/paging.cpp $(MM_DIR)/pmm.cpp $(MM_DIR)/vmm.cpp $(MM_DIR)/heap.cpp $(MM_DIR)/dma.cpp \
+	$(MM_DIR)/paging.cpp $(MM_DIR)/pmm.cpp $(MM_DIR)/vmm.cpp $(MM_DIR)/shm.cpp \
+	$(MM_DIR)/heap.cpp $(MM_DIR)/dma.cpp \
 	$(MM_DIR)/slab.cpp $(MM_DIR)/memblock.cpp $(MM_DIR)/early_mm.cpp \
 	$(MM_DIR)/uaccess.cpp \
 	$(DEV_DIR)/serial.cpp $(DEV_DIR)/keyboard.cpp $(DEV_DIR)/mouse.cpp $(DEV_DIR)/timer.cpp $(DEV_DIR)/rtc.cpp \

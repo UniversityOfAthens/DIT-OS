@@ -16,6 +16,7 @@
 // the first write to a shared page duplicates it (see vmm_handle_fault).
 
 #include "mm/vmm.hpp"
+#include "mm/shm.hpp"
 #include "arch/x86_64/control.hpp"
 #include "arch/x86_64/idt.hpp"
 #include "arch/x86_64/paging.hpp"
@@ -366,6 +367,10 @@ void vmm_destroy_user_directory(uint32_t directory)
         frame_unref(*pte & PTE_ADDRESS_MASK);
         *pte = 0;
     }
+    /* The PTEs above are gone, so drop the process' shared-memory attachment
+     * records and release segments removed while it was attached. */
+    shm_forget_directory(directory);
+
     SpaceInfo* info = info_of(space);
     info->used = false;
     info->brk = USER_BRK_START;
@@ -403,9 +408,6 @@ uint32_t vmm_clone_user_directory(uint32_t src_directory)
         if (!src_pte || !(*src_pte & PTE_P))
             continue;
         uint32_t paddr = *src_pte & PTE_ADDRESS_MASK;
-        /* Copy-on-write: both sides keep the page present and readable but
-         * lose the write bit, so the first write faults and duplicates it. */
-        *src_pte = paddr | PTE_P | PTE_US;
         uint32_t* dst_pte = pte_for(*dst, page);
         /* The new space is created with the image pre-mapped, so dst_pte can
          * already be present for a code-image page the source has since made
@@ -415,6 +417,23 @@ uint32_t vmm_clone_user_directory(uint32_t src_directory)
          * (M42). */
         uint32_t previous = (*dst_pte & PTE_P) ? (*dst_pte & PTE_ADDRESS_MASK) :
                                                  0;
+        if (*src_pte & arch::PTE_SHARED)
+        {
+            /* System V shared memory stays writable and shared: a write in
+             * either process must be visible in the other, so it is not
+             * turned copy-on-write. */
+            if (previous != paddr)
+            {
+                if (previous)
+                    frame_unref(previous);
+                frame_ref(paddr);
+            }
+            *dst_pte = paddr | PTE_P | PTE_RW | PTE_US | arch::PTE_SHARED;
+            continue;
+        }
+        /* Copy-on-write: both sides keep the page present and readable but
+         * lose the write bit, so the first write faults and duplicates it. */
+        *src_pte = paddr | PTE_P | PTE_US;
         if (previous != paddr)
         {
             if (previous)
@@ -422,6 +441,14 @@ uint32_t vmm_clone_user_directory(uint32_t src_directory)
             frame_ref(paddr);
         }
         *dst_pte = paddr | PTE_P | PTE_US;
+    }
+    /* Attachments are inherited by fork(); each inherited record takes a
+     * segment reference so an IPC_RMID in one process cannot free frames the
+     * other still maps. */
+    if (!shm_clone_attachments(src_directory, dst_directory))
+    {
+        vmm_destroy_user_directory(dst_directory);
+        return 0;
     }
     /* The source is the running space; its cached translations still allow
      * writes, so drop them. */
@@ -554,6 +581,35 @@ uint32_t vmm_brk(uint32_t directory, uint32_t addr)
     }
     info.brk = addr;
     return info.brk;
+}
+
+uint32_t vmm_alloc_frame()
+{
+    return frame_acquire();
+}
+
+void vmm_free_frame(uint32_t paddr)
+{
+    frame_unref(paddr);
+}
+
+int vmm_map_shared_page(uint32_t directory, uint32_t vaddr, uint32_t paddr)
+{
+    AddressSpace* space = space_of(directory);
+    if (!space)
+        return -ESRCH;
+    if (vaddr & (PAGE_SIZE - 1))
+        return -EINVAL;
+    if (vaddr < VMM_USER_START || vaddr >= VMM_USER_END)
+        return -EINVAL;
+    if (!frame_in_pool(paddr))
+        return -EINVAL;
+    uint32_t* pte = pte_for(*space, vaddr);
+    if (!pte || (*pte & PTE_P))
+        return -EINVAL;
+    frame_ref(paddr);
+    *pte = paddr | PTE_P | PTE_RW | PTE_US | arch::PTE_SHARED;
+    return 0;
 }
 
 uint32_t vmm_mmap(uint32_t directory, uint32_t length)

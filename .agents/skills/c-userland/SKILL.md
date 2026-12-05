@@ -28,7 +28,7 @@ userland/
 ├── crt0.asm            _start
 ├── linker.ld
 ├── include/syscall.h   numbers, dit_syscall(), inline wrappers
-├── libc/include/       stdio.h, stdlib.h, fcntl.h, sys/*.h
+├── libc/include/       stdio.h, stdlib.h, fcntl.h, time.h, sys/*.h
 ├── libc/src/           printf.c, malloc.c, exit.c, errno.c
 ├── bin/init.c          PID 1: self-test, then the shell
 ├── bin/greeter.c       execve target used by the self-test
@@ -53,6 +53,12 @@ userland/
   argument).
 - Signals: `libc/include/signal.h` (`sigaction` fills in the
   `__dit_sig_restorer` trampoline from `crt0.asm`).
+- Time: `libc/include/time.h` (`nanosleep`) and `libc/include/sys/time.h`
+  (`setitimer`/`getitimer`; only `ITIMER_REAL`/SIGALRM).
+- Shared memory: `libc/include/sys/shm.h` (`shmget`, `shmat`, `shmdt`,
+  `shmctl`). The kernel picks the attachment address, so pass a NULL
+  `shmaddr` and flag 0; `shmat` returns the mapped address or a negative
+  errno cast to a pointer.
 - Inline assembly only inside the syscall wrappers.
 
 ## libc

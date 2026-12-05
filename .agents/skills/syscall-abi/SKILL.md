@@ -35,7 +35,10 @@ Defined in exactly two files, kept in sync by the `lint.yml` check:
 | 6 | exit | 16 | getdents | 26 | dup2 |
 | 7 | fork | 17 | sigaction | 27 | chdir |
 | 8 | execve | 18 | sigprocmask | 28 | getcwd |
-| 9 | waitpid | 19 | sigpending | | |
+| 9 | waitpid | 19 | sigpending | 29 | setsid |
+| 30 | getsid | 31 | nanosleep | 32 | setitimer |
+| 33 | getitimer | 34 | shmget | 35 | shmat |
+| 36 | shmdt | 37 | shmctl | | |
 
 `SYS_exit` is 6 (an old header had 13). Never define a number anywhere else.
 Check the headers for the current list before relying on this table.
@@ -104,6 +107,9 @@ are resolved against the task's working directory by `path_from_user`.
 with a pinned size. Their userland mirrors (`struct dit_dirent` in
 `userland/include/syscall.h`, `struct stat` in `userland/libc/include/sys/stat.h`)
 use `DIT_PACKED` and `DIT_STATIC_ASSERT` for the same size and offsets.
+The time ABI (`syscall::Timespec`, `Timeval`, `Itimerval` in
+`kernel/include/syscall/time_abi.hpp`) mirrors `time.h`/`sys/time.h` and is
+pinned the same way.
 `kernel/syscall/abi_layout.cpp` is the one translation unit that includes both
 sides and static-asserts every field offset; change a boundary struct there
 first. Its userland include paths are target-specific in `kernel/Makefile` so

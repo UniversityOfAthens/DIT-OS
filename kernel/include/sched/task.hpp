@@ -78,6 +78,12 @@ struct Task
     char cwd[TASK_CWD_MAX];
     /** Wait queue the task is blocked on, or nullptr while runnable. */
     WaitQueue* wait_queue;
+    /** Absolute PIT tick at which sleep_ticks() wakes the task. */
+    uint32_t sleep_deadline;
+    /** Absolute PIT tick of the next SIGALRM, 0 while disarmed. */
+    uint32_t itimer_next;
+    /** Ticks between SIGALRM deliveries, 0 for a one-shot timer. */
+    uint32_t itimer_interval;
 };
 
 } // namespace sched

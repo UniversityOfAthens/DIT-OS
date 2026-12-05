@@ -153,7 +153,8 @@ DIT-OS/
 │   │       │   └── cpufeatures.cpp
 │   │       ├── mm/              # Memory management
 │   │       │   ├── pmm.cpp      #   Physical Memory Manager (bitmap)
-│   │       │   ├── vmm.cpp      #   Virtual Memory Manager (stub)
+│   │       │   ├── vmm.cpp      #   Virtual Memory Manager (demand paging, COW, mmap)
+│   │       │   ├── shm.cpp      #   System V shared memory (shmget/shmat/shmdt/shmctl)
 │   │       │   ├── paging.cpp/asm   # Paging helpers
 │   │       │   ├── heap.cpp     #   Bump allocator (kfree is no-op)
 │   │       │   ├── early_mm.cpp #   Early memory init
@@ -221,6 +222,10 @@ DIT-OS/
 │   │   ├── sys_proc.cpp         #   setpgid, getpgid
 │   │   ├── sys_pipe.cpp         #   pipe, dup, dup2
 │   │   ├── sys_cwd.cpp          #   chdir, getcwd
+│   │   ├── sys_mem.cpp          #   brk, mmap, munmap
+│   │   ├── sys_time.cpp         #   nanosleep, setitimer, getitimer
+│   │   ├── sys_shm.cpp          #   shmget, shmat, shmdt, shmctl
+│   │   ├── abi_layout.cpp       #   Kernel/user struct layout static asserts
 │   │   └── sys_fork.cpp         #   fork() (copy-on-write)
 │   │
 │   ├── mm/                      # EMPTY — MM is in arch/x86_64/mm/
@@ -260,10 +265,13 @@ DIT-OS/
         │   ├── stdio.h          # printf declaration
         │   ├── signal.h         # POSIX signals: sigaction, masks, raise, pause
         │   ├── errno.h          # Error numbers (same as the kernel)
-        │   └── stdlib.h         # exit, malloc declarations
+        │   ├── stdlib.h         # exit, malloc declarations
+        │   ├── time.h           # struct timespec, nanosleep()
+        │   ├── sys/time.h       # struct timeval/itimerval, setitimer/getitimer
+        │   └── sys/shm.h        # shmget, shmat, shmdt, shmctl
         ├── src/
         │   ├── stdio/printf.c   # printf + utoa
-        │   ├── stdlib/exit.c    # _exit() -> inline exit()
+        │   ├── stdlib/exit.c    # _exit() issues SYS_exit directly
         │   ├── stdlib/malloc.c  # Simple bump allocator
         │   ├── string/          # EMPTY source dir (stale .o in build/)
         │   ├── unistd/          # EMPTY source dir (stale .o in build/)
@@ -298,15 +306,15 @@ stage1.asm (512B MBR, loaded by BIOS at 0x7C00)
 | **Bootloader (flat binary path)** | Working — stage1→stage2→loader→kernel chain complete. Kernel truncated (only 110/162 sectors loaded). |
 | **Bootloader (ELF C++ path)** | NOT WORKING — 20+ duplicate symbols, broken include paths, never compiled. |
 | **Kernel core** | Working — panic, printk, assertions, GDT/IDT/PIC/serial/console init. |
-| **Scheduler** | Cooperative round-robin (no preemption). COW `fork`, `execve`, `waitpid` (groups, WUNTRACED/WCONTINUED), POSIX signals with handlers, process groups and job control (stop/continue). |
-| **Syscalls** | 29 (`syscall_numbers.hpp`), all implemented; user memory through `copy_*_user`. |
+| **Scheduler** | Preemptive round-robin for ring-3 tasks (5-tick/50 ms slices; kernel mode non-preemptible). COW `fork`, `execve`, `waitpid` (groups, WUNTRACED/WCONTINUED), POSIX signals with handlers, process groups and job control (stop/continue). |
+| **Syscalls** | 38 numbers (0–37: files, processes, signals, memory, time and shared memory); user memory through `copy_*_user`. |
 | **VFS** | Path resolution (relative to the per-process cwd), open/read/write/readdir for ramfs, anonymous pipes. fds 0–2 are refcounted console files. |
 | **ramfs** | Working — in-memory root filesystem with create/mkdir/unlink/read/write. |
-| **Memory management** | Simple bitmap PMM, bump heap allocator (kfree is no-op). Paging set up but VMM is stub. |
+| **Memory management** | Refcounted 2 MiB user frame pool, demand paging and copy-on-write (`mm/vmm.cpp`), System V shared memory (`mm/shm.cpp`); kernel heap is first-fit with free/coalesce. |
 | **Devices** | Serial, PS/2 keyboard, PIT timer, CMOS RTC, PCI enumeration, ATA PIO. AHCI/NVMe/floppy are stubs. |
 | **Graphics** | VGA text mode + basic framebuffer pixel ops. |
 | **Userland** | Embedded in the kernel. Init runs the self-test, then a job-control shell (programs, pipelines, `&`, `jobs`/`fg`/`bg`, `cd`/`pwd`, `cat`/`echo`/`ls`/`export`). |
-| **Tests** | Nothing yet. |
+| **Tests** | `scripts/qemu-test.sh` integration run plus the `init` self-test (`test_*`/`test_sec_*`). |
 | **Config system** | Nothing yet. |
 | **ISO/initrd/UEFI** | Nothing yet. |
 | **Networking** | Nothing yet. |

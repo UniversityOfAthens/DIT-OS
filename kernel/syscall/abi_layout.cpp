@@ -7,8 +7,11 @@
 
 #include "fs/dirent.hpp"
 #include "fs/stat.hpp"
+#include "syscall/time_abi.hpp"
 #include "syscall.h"
 #include "sys/stat.h"
+#include "sys/time.h"
+#include "time.h"
 #include <stddef.h>
 
 #define ABI_OFFSET(kernel_type, user_type, field)                             \
@@ -37,5 +40,20 @@ ABI_OFFSET(fs::stat, struct stat, st_blocks);
 ABI_OFFSET(fs::stat, struct stat, st_atime);
 ABI_OFFSET(fs::stat, struct stat, st_mtime);
 ABI_OFFSET(fs::stat, struct stat, st_ctime);
+
+static_assert(sizeof(syscall::Timespec) == sizeof(struct timespec),
+              "struct timespec size differs between kernel and userland");
+ABI_OFFSET(syscall::Timespec, struct timespec, tv_sec);
+ABI_OFFSET(syscall::Timespec, struct timespec, tv_nsec);
+
+static_assert(sizeof(syscall::Timeval) == sizeof(struct timeval),
+              "struct timeval size differs between kernel and userland");
+ABI_OFFSET(syscall::Timeval, struct timeval, tv_sec);
+ABI_OFFSET(syscall::Timeval, struct timeval, tv_usec);
+
+static_assert(sizeof(syscall::Itimerval) == sizeof(struct itimerval),
+              "struct itimerval size differs between kernel and userland");
+ABI_OFFSET(syscall::Itimerval, struct itimerval, it_interval);
+ABI_OFFSET(syscall::Itimerval, struct itimerval, it_value);
 
 #undef ABI_OFFSET

@@ -6,6 +6,9 @@
 namespace dev
 {
 
+/** PIT channel 0 rate programmed by timer_init(). */
+constexpr uint32_t TIMER_HZ = 100;
+
 void timer_init();
 void timer_set_hz(uint32_t hz);
 void timer_tick();
