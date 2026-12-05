@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+**Version bump (planned):** minor — `0.4.0-alpha`, the userland tier. The
+kernel gains directory mutation, and a real multicall utility binary runs on
+top of a small standard libc.
+
+### Added
+
+- `mkdir()` (`SYS_mkdir`, 38) and `unlink()` (`SYS_unlink`, 39). The VFS
+  gained `vfs_mkdir()`/`vfs_unlink()` (sharing the parent-split code with
+  `vfs_create()`), and ramfs applies the caller's permission bits with the
+  file type forced to `S_IFDIR`. `unlink` refuses directories (`-EISDIR`),
+  the root, "."/"..", and missing entries; paths still go through
+  `path_from_user()`, so `..` cannot escape the root.
+- `MAX_RAMFS_DIRS` (32): runtime directories now have the same heap bound as
+  files, so a `mkdir` loop cannot exhaust the 256 KiB kernel heap.
+- libc: `string.h` (bounded `strlcpy`, `str*`/`mem*`), `unistd.h`,
+  `sys/types.h`, and `atoi()`.
+- `/utils`, one stripped multicall ELF seeded into ramfs. Applets: `cat`,
+  `cp`, `echo`, `false`, `head`, `mkdir`, `rm`, `sleep`, `touch`, `true`,
+  `wc`. The shell dispatches a bare applet name to `/utils` with the same
+  argv (argv[0] selects the applet), adds the names to tab completion, and
+  still prefers a real program at `/name`.
+- Self-tests `test_mkdir_unlink`, `test_sec_fs_mutation`,
+  `test_utils_image`, and a `qemu-test.sh` step covering mkdir/touch/wc,
+  `utils wc`, `cat | wc`, cp/head/rm, and the error paths.
+
+### Changed
+
+- Seeded userland ELFs are linked with `-s`; the kernel image is otherwise
+  close to `KERNEL_SECTORS` (see `ISSUES.md` M17).
+- `userland/libc/include/stdlib.h` documents the existing free-list
+  allocator; `free()` was already implemented, so the TODO entries claiming
+  otherwise are corrected.
+
 ## [0.3.0-alpha] - 2026-12-05
 
 **Version bump:** minor — ring-3 tasks are now preempted by the timer, POSIX

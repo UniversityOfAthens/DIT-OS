@@ -55,13 +55,15 @@ Verify with `grep` before relying on any API; do not invent one.
   mapped. `fork()` is copy-on-write and user faults are demand paged.
 - **Userland is freestanding**: flat binaries (`objcopy -O binary`) embedded
   in the kernel through `kernel/arch/x86_64/boot/user_image.asm`. `init.bin`
-  also carries the shell; `greeter.elf` is seeded into ramfs for `execve`.
-  There is no `libc.a`.
+  also carries the shell; `greeter.elf` and the multicall `utils.elf` are
+  seeded into ramfs for `execve` (the shell maps a bare applet name to
+  `/utils` with the same argv). There is no `libc.a`.
 - **Syscalls**: `int 0x80`, number in EAX, args EBX ECX EDX ESI EDI, result in
   EAX (`>= 0` or `-errno`). Numbers live in exactly two places that CI keeps
   in sync: `userland/include/syscall.h` and
-  `kernel/include/syscall/syscall_numbers.hpp`. `SYS_MAX` is 38 (numbers
-  0–37); 31–37 are the time and shared-memory calls.
+  `kernel/include/syscall/syscall_numbers.hpp`. `SYS_MAX` is 40 (numbers
+  0–39); 31–37 are the time and shared-memory calls, 38–39 are
+  `mkdir`/`unlink`.
 - **Shared memory** (`mm/shm.cpp`): 16 keyed segments of up to 64 pages from
   the user frame pool. `shmat` picks an mmap address, `fork` inherits the
   attachment table, and shared pages carry `arch::PTE_SHARED` (software PTE

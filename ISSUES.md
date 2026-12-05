@@ -103,6 +103,14 @@ None open.
 | **Issue** | The entire kernel compiles with `-m32`, uses 32-bit paging, 32-bit GDT/IDT entries, and links as `elf32-i386`. The directory is named `x86_64` which is misleading. AGENTS.md acknowledges this as a known misnomer. |
 | **Fix** | Rename `arch/x86_64/` to `arch/i386/` or `arch/x86/` throughout the project. |
 
+### M17. Kernel image is close to the `KERNEL_SECTORS` limit
+
+| Field | Value |
+|-------|-------|
+| **Files** | `bootloader/src/common/constants.inc`, `bootloader/Makefile`, `kernel/arch/x86_64/boot/user_image.asm` |
+| **Issue** | `KERNEL_SECTORS` is 320 (160 KiB). With the 0.4.0 `/utils` ELF and the new self-tests, `kernel.img` is about 157 KiB, leaving roughly 3 KiB. Any new embedded image or sizeable kernel feature makes `make -C bootloader all` fail on the size check (the loader would otherwise truncate the kernel). |
+| **Fix** | Either shrink the embedded images (drop applets, reduce `init.bin`) or enlarge the disk layout: raise `KERNEL_SECTORS`, update stage2/loader reservations and `disk_layout` checks, and re-verify the floppy image total. |
+
 ## LOW — Cleanup, style, and minor issues
 
 ### L2. `userland/include/syscall.h` uses `int` instead of `ssize_t` for return types
@@ -201,7 +209,7 @@ None open.
 | Field | Value |
 |-------|-------|
 | **File** | `kernel/fs/ramfs/ramfs.cpp` (`inode_unlink`) |
-| **Issue** | `unlink` removes the directory entry but never frees the inode or its `ramfs_file` data, and `s_file_count`/`s_data_bytes` never shrink. There is no unlink syscall yet, so it is not user-reachable; `MAX_RAMFS_FILES` (64) and `MAX_RAMFS_DATA` (128 KiB) bound the leak until it is fixed. |
+| **Issue** | `unlink` removes the directory entry but never frees the inode or its `ramfs_file` data, and `s_file_count`/`s_data_bytes` never shrink. `unlink()` is now user-reachable through `SYS_unlink` and the `rm` applet, so after 64 creations (even if most were removed) `open(O_CREAT)` fails `-ENOSPC` until reboot; `MAX_RAMFS_FILES` (64), `MAX_RAMFS_DIRS` (32) and `MAX_RAMFS_DATA` (128 KiB) bound the damage. |
 | **Fix** | Free the inode and data when `i_nlink` drops to zero and no file/dentry references remain; return the bytes to `s_data_bytes` and decrement `s_file_count`. |
 
 ---
@@ -262,6 +270,10 @@ them; interval timers do survive `execve`.
 
 The TODO list documents extensive planned work including SMP, APIC, proper VFS, ext2, dynamic linker, pipe/signal infrastructure, etc.
 
+### I11. File mode bits are stored but never enforced
+
+`open(O_CREAT)` stores 0644, `mkdir` stores the caller's permission bits, and `stat` reports them, but there are no UIDs/GIDs and the VFS never checks access modes. A process can open or unlink anything the path resolves to, including a directory created with mode 0700. This is the existing no-permission-model design, not new to `mkdir`; enforcing it needs credentials and an access check in path lookup/open/unlink.
+
 ---
 
 ## Quick Reference by Area
@@ -272,7 +284,7 @@ The TODO list documents extensive planned work including SMP, APIC, proper VFS, 
 | **Bootloader (C++)** | — | — | — | — |
 | **Kernel (Core)** | — | — | M5, M6, M8 | L12, L20 |
 | **Kernel (Sched)** | — | — | M1 | L13, I2 |
-| **Kernel (FS)** | — | — | M4 | L12, L26 |
+| **Kernel (FS)** | — | — | M4 | L12, L26, I11 |
 | **Kernel (MM)** | — | — | — | I8 |
 | **Kernel (Dev)** | — | H13, H14 | — | L8, L9 |
 | **Kernel (Syscall)** | — | — | M1 | — |

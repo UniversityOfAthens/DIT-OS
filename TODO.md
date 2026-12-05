@@ -28,6 +28,7 @@ Semantic Versioning, interpreted for the pre-1.0 alpha series:
 | H20 BIOS geometry probe, L23 SIGCHLD auto-reap + SA_NOCLDWAIT, L22 sessions (setsid/getsid + job-control boundaries), M35 malloc free list, M18 shell read errors, M17 userland errno + execve .bss mapping, M28 1 KiB bounce buffer, M31/L7 ABI layout pins, M47 open access modes, M10 ATA bounds, M7 driver/VMM errno values, M9 vfs_lseek positions | patch | `0.1.2-alpha` | released 2026-12-04 |
 | Shell redirections (`<`, `>`, `>>`) + open `O_CREAT`/`O_EXCL`/`O_TRUNC`/`O_APPEND` + L21 `vfs.cpp` cppcheck | minor | `0.2.0-alpha` | released 2026-12-05 |
 | Timer preemption, POSIX interval timers (`nanosleep`, `setitimer`, `getitimer`), System V shared memory, M19 `_exit` cleanup | minor | `0.3.0-alpha` | released 2026-12-05 |
+| `mkdir`/`unlink`, libc `string.h`/`unistd.h`/`sys/types.h`, multicall `/utils` applets and shell dispatch | minor | `0.4.0-alpha` | in progress |
 | Stable ABI / breaking disk-format or syscall changes | major | `1.0.0` | future |
 
 Each individual fix also carries its own `**Bump**` row in `ISSUES.md`.
@@ -38,7 +39,7 @@ Each individual fix also carries its own `**Bump**` row in `ISSUES.md`.
 
 See `ISSUES.md` for full details. These are the blockers:
 
-- [x] **Kernel truncated on boot** — stage2 now loads 240 sectors (`KERNEL_SECTORS`; the 0.1.0 kernel needs ~212)
+- [x] **Kernel truncated on boot** — stage2 now reserves `KERNEL_SECTORS` = 320 (160 KiB) and the build fails if `kernel.img` does not fit
 - [x] **Task stack init order wrong** — reordered pushes to match context.asm pop order
 - [x] **Duplicate `outb()`** — removed duplicate definition in `arch/io.h`
 - [x] **UB in interrupt dispatch** — asm now passes regs pointer explicitly to C
@@ -297,6 +298,7 @@ natural home is with or after the `0.1.0-alpha` usable milestone.
 - [x] Implement: pipe, dup, dup2, chdir, getcwd, setpgid, getpgid
 - [x] Implement: nanosleep, setitimer, getitimer (SIGALRM, ITIMER_REAL)
 - [x] Implement: shmget, shmat, shmdt, shmctl(IPC_RMID)
+- [x] Implement: mkdir, unlink (`kernel/syscall/sys_fs.cpp`)
 - [x] Add `copy_from_user` / `copy_to_user` to all syscall handlers
 
 ### Kernel include headers
@@ -334,15 +336,15 @@ All kernel include headers exist (~80 files). See `PROJECT_STRUCTURE.md` for the
 - [x] Add `sys/stat.h` (`struct stat`, `stat()`/`fstat()`)
 - [x] Add `time.h`, `sys/time.h` (`nanosleep`, `setitimer`, `getitimer`)
 - [x] Add `sys/shm.h` (`shmget`, `shmat`, `shmdt`, `shmctl`)
-- [ ] Add `string.h`, `unistd.h`, `fcntl.h`, `sys/types.h`
+- [x] Add `string.h`, `unistd.h`, `fcntl.h`, `sys/types.h`
 
 ### libc sources
 - [x] `userland/libc/src/stdio/printf.c`
 - [x] `userland/libc/src/stdlib/malloc.c`
 - [x] `userland/libc/src/stdlib/exit.c`
-- [ ] Implement free()
-- [ ] Implement string ops (memcpy, memset, strlen, strcmp)
-- [ ] Implement read/write wrappers
+- [x] Implement free() (first-fit free list with coalescing)
+- [x] Implement string ops (`string.h`: `strlen`, `strcmp`, `strncmp`, `strchr`, `strrchr`, `strlcpy`, `memcpy`, `memmove`, `memset`, `memcmp`)
+- [x] Implement read/write wrappers (`syscall.h`, re-exported by `unistd.h`)
 - [ ] Point userland `malloc()` at `brk()` instead of its static 64 KiB buffer
 
 ### Runtime
@@ -351,13 +353,13 @@ All kernel include headers exist (~80 files). See `PROJECT_STRUCTURE.md` for the
 
 ### Binaries
 - [x] `userland/bin/init.c` — Init process
-- [ ] `userland/bin/ls.c` (stale .o exists, no source)
-- [ ] `userland/bin/cat.c` (stale .o exists, no source)
-- [ ] Add echo, mkdir, cp, mv, rm, pwd, etc.
+- [x] `userland/bin/utils.c` — multicall utilities (`/utils`): `cat`, `cp`, `echo`, `false`, `head`, `mkdir`, `rm`, `sleep`, `touch`, `true`, `wc`
+- [ ] `mv`/`ln` applets (need rename/link syscalls)
 
 ### Shell
 - [x] `userland/shell/main.c` — Job-control shell: programs, `|` pipelines, `&`, `jobs`/`fg`/`bg`, builtins `cat`, `cd`, `echo`, `exit`, `export`, `ls`, `pwd`
 - [x] Shell: redirections (`<`, `>`, `>>`)
+- [x] Shell: dispatch bare applet names to `/utils` and complete them on Tab
 - [ ] Shell: `$?`, a `PATH` search
 - [ ] Fix silent error swallowing (getdents/read errors treated as EOF)
 - [ ] Add proper command parser

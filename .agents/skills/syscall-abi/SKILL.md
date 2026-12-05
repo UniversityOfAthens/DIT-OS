@@ -38,10 +38,12 @@ Defined in exactly two files, kept in sync by the `lint.yml` check:
 | 9 | waitpid | 19 | sigpending | 29 | setsid |
 | 30 | getsid | 31 | nanosleep | 32 | setitimer |
 | 33 | getitimer | 34 | shmget | 35 | shmat |
-| 36 | shmdt | 37 | shmctl | | |
+| 36 | shmdt | 37 | shmctl | 38 | mkdir |
+| 39 | unlink | | | | |
 
 `SYS_exit` is 6 (an old header had 13). Never define a number anywhere else.
 Check the headers for the current list before relying on this table.
+`SYS_MAX` is 40.
 
 Signals (`sched/signal.hpp`, `userland/libc/include/signal.h`):
 `sigaction` installs handlers (`SA_RESTART`, `SA_NODEFER`, `SA_RESETHAND`,
@@ -52,8 +54,9 @@ frame from the user ESP, restores it with sanitised EFLAGS (IF forced on,
 IOPL 0) and bypasses the result store (it restores EAX). `sigsuspend` takes
 the mask by value. `kill`/`waitpid` take signed 32-bit pids: 0 is the
 caller's group, `< -1` a group, `-1` (broadcast) is `-EINVAL`. The caller may
-signal itself and its descendants. Paths (`open`, `stat`, `execve`, `chdir`)
-are resolved against the task's working directory by `path_from_user`.
+signal itself and its descendants. Paths (`open`, `stat`, `execve`, `chdir`,
+`mkdir`, `unlink`) are resolved against the task's working directory by
+`path_from_user`.
 
 ## Kernel side
 

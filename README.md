@@ -57,7 +57,7 @@ Build outputs in `bootloader/build/`:
 
 Disk layout: stage1 at sector 0, stage2 at sectors 2–10, loader at 11–36,
 kernel from sector 37. Stage2 reads a fixed number of kernel sectors
-(`KERNEL_SECTORS` in `bootloader/Makefile`, currently 240 = 120 KB); the build
+(`KERNEL_SECTORS` in `bootloader/Makefile`, currently 320 = 160 KB); the build
 fails if `kernel.img` is bigger.
 
 ### 2. Run in QEMU
@@ -88,8 +88,20 @@ Shell commands:
 | `ls [path]` | List a directory (default `/`) |
 | `cat <file>` | Print a file, e.g. `cat hello.txt` |
 | `echo <text>` | Print text |
+| `mkdir <dir>` | Create a directory |
+| `touch <file>` | Create an empty file |
+| `rm <file>` | Remove a file (`rm` refuses directories) |
+| `cp <src> <dst>` | Copy a file |
+| `head [-n N] [file]` | Print the first lines (default 10) |
+| `wc [file]` | Count lines, words and bytes |
+| `sleep <seconds>` | Sleep for a number of seconds |
+| `true` / `false` | Exit 0 / exit 1 |
 | `export NAME=value` | Set `USER`, `HOST`, `PWD` or `PS1` (prompt) |
 | `exit` | Power off QEMU |
+
+The utility commands all live in one multicall binary, `/utils`; the shell
+runs a bare name as `/utils` with the same arguments (`utils wc <file>` also
+works). `greeter` is a small demo program used by the self-test.
 
 Line editing: **Tab** completes command names (first word) and file paths
 (later words); press it on an ambiguous prefix to list the candidates.

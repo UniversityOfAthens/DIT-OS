@@ -20,14 +20,18 @@ directly.
 
 ## What exists
 
-- **Implemented:** `kernel/fs/vfs.cpp` (open, create, close, read, write,
-  truncate, lseek, path lookup, stat, readdir, mount, `namei`) and `ramfs`
-  (`ramfs.cpp`, `inode.cpp`): in-memory files and directories, files seeded
-  at boot (`ramfs::seed_file`, e.g. `greeter`, `hello.txt`). `open()`
-  implements `O_CREAT`, `O_EXCL`, `O_TRUNC` and `O_APPEND`; the shell's
-  `<`, `>` and `>>` use them. Runtime files are capped at 64 and total file
-  data at 128 KiB (`MAX_RAMFS_FILES`, `MAX_RAMFS_DATA`) because the kernel
-  heap is only 256 KiB and unlink does not free file data yet.
+- **Implemented:** `kernel/fs/vfs.cpp` (open, create, mkdir, unlink, close,
+  read, write, truncate, lseek, path lookup, stat, readdir, mount, `namei`)
+  and `ramfs` (`ramfs.cpp`, `inode.cpp`): in-memory files and directories,
+  files seeded at boot (`ramfs::seed_file`, e.g. `greeter`, `utils`,
+  `hello.txt`). `open()` implements `O_CREAT`, `O_EXCL`, `O_TRUNC` and
+  `O_APPEND`; the shell's `<`, `>` and `>>` use them. `vfs_mkdir`/`vfs_unlink`
+  share `vfs_create`'s parent split: the final component must be a plain
+  name, the path must not end in '/', unlink refuses directories
+  (`-EISDIR`) and the root. Runtime files are capped at 64, directories at
+  32 and total file data at 128 KiB (`MAX_RAMFS_FILES`, `MAX_RAMFS_DIRS`,
+  `MAX_RAMFS_DATA`) because the kernel heap is only 256 KiB and unlink does
+  not free file data yet (`ISSUES.md` L26).
 - **Declared only:** headers such as `buffer.hpp`, `poll.hpp`, `select.hpp`
   have no implementation. There is no buffer cache, dcache, block layer or
   on-disk filesystem yet. Do not call what is not implemented; grep first.

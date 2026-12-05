@@ -213,6 +213,7 @@ DIT-OS/
 │   │   ├── sys_write.cpp        #   write()
 │   │   ├── sys_open.cpp         #   open()
 │   │   ├── sys_close.cpp        #   close()
+│   │   ├── sys_fs.cpp           #   mkdir(), unlink()
 │   │   ├── sys_stat.cpp         #   stat(), fstat()
 │   │   ├── sys_exit.cpp         #   exit()
 │   │   ├── sys_getpid.cpp       #   getpid()
@@ -256,27 +257,30 @@ DIT-OS/
     ├── bin/
     │   ├── init.c               # Init process: kernel self-test, then the shell
     │   ├── greeter.c            # Second program (/greeter): execve + "read" mode
-    │   └── build/               # Stale .o artifacts (cat, ls)
+    │   └── utils.c              # Multicall applets, seeded as /utils
     ├── shell/
     │   ├── main.c               # Job-control shell: programs, pipelines, &, jobs/fg/bg
     │   └── readline.c           # Line editor with tab completion
     └── libc/
         ├── include/
         │   ├── stdio.h          # printf declaration
+        │   ├── stdlib.h         # exit, malloc, atoi
+        │   ├── string.h         # strlen/strcmp/strlcpy/mem* (static inline)
+        │   ├── unistd.h         # STD*_FILENO and POSIX type names
+        │   ├── fcntl.h          # O_* flags and open()
         │   ├── signal.h         # POSIX signals: sigaction, masks, raise, pause
         │   ├── errno.h          # Error numbers (same as the kernel)
-        │   ├── stdlib.h         # exit, malloc declarations
         │   ├── time.h           # struct timespec, nanosleep()
+        │   ├── sys/types.h      # ssize_t, pid_t, off_t, mode_t
+        │   ├── sys/stat.h       # struct stat, stat()/fstat()
         │   ├── sys/time.h       # struct timeval/itimerval, setitimer/getitimer
         │   └── sys/shm.h        # shmget, shmat, shmdt, shmctl
         ├── src/
         │   ├── stdio/printf.c   # printf + utoa
         │   ├── stdlib/exit.c    # _exit() issues SYS_exit directly
-        │   ├── stdlib/malloc.c  # Simple bump allocator
-        │   ├── string/          # EMPTY source dir (stale .o in build/)
-        │   ├── unistd/          # EMPTY source dir (stale .o in build/)
-        │   └── crt/             # EMPTY source dir
-        └── build/               # Stale .o and .a artifacts
+        │   ├── stdlib/errno.c   # errno definition
+        │   └── stdlib/malloc.c  # First-fit free list with coalescing
+        └── build/               # Object files from the userland build
 ```
 
 ---
@@ -303,17 +307,17 @@ stage1.asm (512B MBR, loaded by BIOS at 0x7C00)
 
 | Subsystem | Status |
 |-----------|--------|
-| **Bootloader (flat binary path)** | Working — stage1→stage2→loader→kernel chain complete. Kernel truncated (only 110/162 sectors loaded). |
+| **Bootloader (flat binary path)** | Working — stage1→stage2→loader→kernel chain complete; the build rejects a `kernel.img` larger than `KERNEL_SECTORS` (320). |
 | **Bootloader (ELF C++ path)** | NOT WORKING — 20+ duplicate symbols, broken include paths, never compiled. |
 | **Kernel core** | Working — panic, printk, assertions, GDT/IDT/PIC/serial/console init. |
 | **Scheduler** | Preemptive round-robin for ring-3 tasks (5-tick/50 ms slices; kernel mode non-preemptible). COW `fork`, `execve`, `waitpid` (groups, WUNTRACED/WCONTINUED), POSIX signals with handlers, process groups and job control (stop/continue). |
-| **Syscalls** | 38 numbers (0–37: files, processes, signals, memory, time and shared memory); user memory through `copy_*_user`. |
-| **VFS** | Path resolution (relative to the per-process cwd), open/read/write/readdir for ramfs, anonymous pipes. fds 0–2 are refcounted console files. |
+| **Syscalls** | 40 numbers (0–39: files, processes, signals, memory, time, shared memory, `mkdir`/`unlink`); user memory through `copy_*_user`. |
+| **VFS** | Path resolution (relative to the per-process cwd), open/read/write/readdir/mkdir/unlink for ramfs, anonymous pipes. fds 0–2 are refcounted console files. |
 | **ramfs** | Working — in-memory root filesystem with create/mkdir/unlink/read/write. |
 | **Memory management** | Refcounted 2 MiB user frame pool, demand paging and copy-on-write (`mm/vmm.cpp`), System V shared memory (`mm/shm.cpp`); kernel heap is first-fit with free/coalesce. |
 | **Devices** | Serial, PS/2 keyboard, PIT timer, CMOS RTC, PCI enumeration, ATA PIO. AHCI/NVMe/floppy are stubs. |
 | **Graphics** | VGA text mode + basic framebuffer pixel ops. |
-| **Userland** | Embedded in the kernel. Init runs the self-test, then a job-control shell (programs, pipelines, `&`, `jobs`/`fg`/`bg`, `cd`/`pwd`, `cat`/`echo`/`ls`/`export`). |
+| **Userland** | Embedded in the kernel. Init runs the self-test, then a job-control shell (programs, pipelines, `&`, `jobs`/`fg`/`bg`, `cd`/`pwd`, `cat`/`echo`/`ls`/`export`). Utility applets (`wc`, `head`, `cp`, `mkdir`, `rm`, `touch`, `sleep`, ...) share the `/utils` multicall binary. |
 | **Tests** | `scripts/qemu-test.sh` integration run plus the `init` self-test (`test_*`/`test_sec_*`). |
 | **Config system** | Nothing yet. |
 | **ISO/initrd/UEFI** | Nothing yet. |
